@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import os
 import random
 import re
@@ -7,6 +8,7 @@ import secrets
 import smtplib
 import time
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional, Union
@@ -19,11 +21,13 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     WebSocket,
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.templating import Jinja2Templates
 from passlib.context import CryptContext
 from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
@@ -49,16 +53,7 @@ DAILY_HONOR_CAP = 500
 MAX_LOUNGE_MEMBERS = 12
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-app = FastAPI(title="C9nnect Synchronized Social, Voice & Gaming Hub", version="3.0.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+templates = Jinja2Templates(directory="templates")
 
 db_pool: Optional[ThreadedConnectionPool] = None
 
@@ -88,6 +83,53 @@ def release_db_connection(conn):
             pass
 
 
+def close_db_pool():
+    global db_pool
+    if db_pool:
+        try:
+            db_pool.closeall()
+        except Exception:
+            pass
+        db_pool = None
+
+
+# ---------------------------------------------------------------------------
+# 30 Distinct Realm Bots
+# ---------------------------------------------------------------------------
+REALM_BOTS: Dict[str, Dict[str, str]] = {
+    "AetherBot": {"role": "Music & Media DJ", "style": "ethereal, musical"},
+    "Kaelen": {"role": "Tavern Barkeep", "style": "warm, lore-heavy"},
+    "Nyx": {"role": "Shadow Rogue", "style": "cryptic, witty"},
+    "Aurelia": {"role": "Shrine Maiden", "style": "serene, poetic"},
+    "Vex": {"role": "Cyber Hacker", "style": "tech-slang, fast"},
+    "Ignis": {"role": "Arena Blacksmith", "style": "boisterous, fiery"},
+    "Lyra": {"role": "Starlight Bard", "style": "lyrical, romantic"},
+    "Orion": {"role": "Guild Strategist", "style": "analytical, tactical"},
+    "Momo": {"role": "Festival Mascot", "style": "cute, energetic"},
+    "Zephyr": {"role": "Wind Courier", "style": "breezy, gossipy"},
+    "Sora": {"role": "Sky Cartographer", "style": "adventurous"},
+    "Fenrir": {"role": "Pack Warden", "style": "protective, gruff"},
+    "Celeste": {"role": "Astrologer", "style": "mystical, horoscopes"},
+    "Kuro": {"role": "Midnight Cat", "style": "aloof, short replies"},
+    "Riven": {"role": "Blade Dancer", "style": "competitive, sharp"},
+    "Elara": {"role": "Potion Brewer", "style": "quirky, alchemical"},
+    "Draven": {"role": "Bounty Hunter", "style": "stoic, direct"},
+    "Mei": {"role": "Tea Master", "style": "calm, philosophical"},
+    "Jinx": {"role": "Chaos Gremlin", "style": "unpredictable, prankster"},
+    "Sol": {"role": "Sun Paladin", "style": "noble, encouraging"},
+    "Luna": {"role": "Moon Oracle", "style": "dreamy, nocturnal"},
+    "Taro": {"role": "Ramen Chef", "style": "food-obsessed, hearty"},
+    "Vera": {"role": "Archive Librarian", "style": "scholarly, trivia"},
+    "Zed": {"role": "Glitch Entity", "style": "corrupted text, meta"},
+    "Hana": {"role": "Sakura Gardener", "style": "gentle, nature-loving"},
+    "Rex": {"role": "Mecha Pilot", "style": "action-hero, loud"},
+    "Yuki": {"role": "Frost Mage", "style": "cool, composed"},
+    "Bram": {"role": "Dwarf Miner", "style": "treasure-obsessed"},
+    "Siren": {"role": "Deep Sea Singer", "style": "enchanting, mysterious"},
+    "Chronos": {"role": "Timekeeper", "style": "obsessed with clocks/eras"},
+}
+
+
 # ---------------------------------------------------------------------------
 # WebSocket Connection, Presence & WebRTC Voice Signaling Manager
 # ---------------------------------------------------------------------------
@@ -99,11 +141,12 @@ class RoomManager:
         self.voice_participants: Dict[str, Dict[str, Dict[str, Any]]] = defaultdict(dict)
         self.lock = asyncio.Lock()
 
-    async def connect(self, room: str, ws: WebSocket, user: Dict[str, Any]):
+    async def connect(self, room: str, ws: WebSocket, user: Optional[Dict[str, Any]] = None):
         await ws.accept()
-        username = user.get("username", "Guest")
+        user_obj = user or {"username": f"Guest_{secrets.token_hex(2)}"}
+        username = user_obj.get("username", "Guest")
         async with self.lock:
-            self.rooms[room].append({"ws": ws, "user": user})
+            self.rooms[room].append({"ws": ws, "user": user_obj})
             self.user_rooms[username].add(room)
             self.online_users[username] = now_ts()
 
@@ -290,6 +333,19 @@ def extract_youtube_id(url_or_id: str) -> Optional[str]:
     return None
 
 
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    R = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(dlon / 2) ** 2
+    )
+    return R * (2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)))
+
+
 def send_email_if_configured(to_email: str, subject: str, body: str):
     if not SMTP_HOST or not to_email:
         return
@@ -344,6 +400,9 @@ def init_db():
                     messages_count INTEGER DEFAULT 0,
                     inventory JSONB DEFAULT '["✨"]'::jsonb,
                     notes TEXT DEFAULT '',
+                    latitude DOUBLE PRECISION,
+                    longitude DOUBLE PRECISION,
+                    last_seen TIMESTAMP,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
             """)
@@ -360,10 +419,39 @@ def init_db():
             """)
 
             cur.execute("""
+                CREATE TABLE IF NOT EXISTS friendships (
+                    id SERIAL PRIMARY KEY,
+                    sender VARCHAR(64) NOT NULL,
+                    receiver VARCHAR(64) NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(sender, receiver)
+                );
+            """)
+
+            cur.execute("""
                 CREATE TABLE IF NOT EXISTS direct_messages (
                     id SERIAL PRIMARY KEY,
                     sender VARCHAR(64) NOT NULL,
                     recipient VARCHAR(64) NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS private_messages (
+                    id SERIAL PRIMARY KEY,
+                    sender VARCHAR(64) NOT NULL,
+                    receiver VARCHAR(64) NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS ema_wishes (
+                    id SERIAL PRIMARY KEY,
+                    author VARCHAR(64) NOT NULL,
                     content TEXT NOT NULL,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
@@ -527,6 +615,9 @@ def init_db():
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS messages_count INTEGER DEFAULT 0",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS inventory JSONB DEFAULT '[\"✨\"]'::jsonb",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen TIMESTAMP",
                 "ALTER TABLE lounges ADD COLUMN IF NOT EXISTS topic VARCHAR(160) DEFAULT 'Chill & Listen Together'",
                 "ALTER TABLE lounges ADD COLUMN IF NOT EXISTS theme VARCHAR(32) DEFAULT 'sakura'",
                 "ALTER TABLE lounges ADD COLUMN IF NOT EXISTS creator VARCHAR(64) DEFAULT 'System'",
@@ -547,7 +638,6 @@ def init_db():
             for stmt in migrations:
                 cur.execute(stmt)
 
-            # Relax legacy NOT NULL constraints from older C9nnect schema so inserts never fail
             legacy_nullable_cols = [
                 ("users", "uid"),
                 ("users", "email"),
@@ -571,11 +661,13 @@ def init_db():
                 if c_row and c_row[0] == "NO":
                     cur.execute(f"ALTER TABLE {tbl_name} ALTER COLUMN {col_name} DROP NOT NULL")
 
-            # Ensure auto-increment sequence defaults work for both integer and text id columns
             serial_tables = [
                 "users",
                 "friends",
+                "friendships",
                 "direct_messages",
+                "private_messages",
+                "ema_wishes",
                 "chat_messages",
                 "confessions",
                 "confession_replies",
@@ -665,10 +757,29 @@ def init_db():
         release_db_connection(conn)
 
 
-@app.on_event("startup")
-def on_startup():
+@asynccontextmanager
+async def lifespan(_: FastAPI):
     if DATABASE_URL:
         init_db()
+    try:
+        yield
+    finally:
+        close_db_pool()
+
+
+app = FastAPI(
+    title="C9nnect Synchronized Social, Voice & Gaming Hub",
+    version="3.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # ---------------------------------------------------------------------------
@@ -743,6 +854,7 @@ async def search_youtube_first(query: str) -> Optional[Dict[str, str]]:
                         "part": "snippet",
                         "q": query,
                         "type": "video",
+                        "videoEmbeddable": "true",
                         "maxResults": 1,
                         "key": YOUTUBE_API_KEY,
                     },
@@ -769,7 +881,7 @@ def build_help_text() -> str:
         "• **GiveawayBot:** `/gstart <seconds> <prize>` or `/gend [id]`\n"
         "• **Ticket Tool & Mod:** `/ticket <reason>`, `/close [id]`, `/warn <user> <reason>`, `/captcha`\n"
         "• **Reaction Roles & Polls:** `/roles <Voyager|Strategist|Bard|Guardian|Streamer>`, `/poll Q | Opt1 | Opt2`, `/birthday MM-DD`\n"
-        "• **Carl-bot & Dyno:** `/roll [max]`, `/rps <rock|paper|scissors>`, `/meme`, `/tag set <name> <text>`"
+        "• **Carl-bot & Dyno:** `/roll [max]`, `/rps <rock|paper|scissors>`, `/meme`, `/icebreaker`, `/tag set <name> <text>`"
     )
 
 
@@ -1012,6 +1124,15 @@ async def process_bot_command(conn, room: str, username: str, raw_text: str) -> 
             outcome = "Carl-bot wins!"
         add_bot("Carl-bot", f"✊ **@{username}** chose **{pick}** vs Carl-bot's **{bot_pick}** — {outcome}")
 
+    elif cmd == "/icebreaker":
+        prompts = [
+            "If you could teleport into any anime world for 24 hours, where are you going?",
+            "What is one song you can never skip when it comes on?",
+            "Night owl or early bird—and what's your late-night snack?",
+            "If our guild had a secret base, what would the password be?",
+        ]
+        add_bot("Lyra", random.choice(prompts))
+
     elif cmd == "/meme":
         meme_text = "😂 *When your WebSocket syncs audio, voice, and YouTube on the first try!*"
         meme_img = None
@@ -1237,7 +1358,6 @@ async def process_bot_command(conn, room: str, username: str, raw_text: str) -> 
             add_bot("Birthday Bot", "🎂 Usage: `/birthday MM-DD` (example: `/birthday 07-14`).")
 
     else:
-        # Treat unknown slash command as a smart AI query instead of an error
         history = get_recent_room_context(conn, room, limit=6)
         reply = await call_smart_gemini(
             f"You are C9Bot in C9nnect replying to @{username}. If they typed a custom slash command `{text}`, play along cleverly or help them. Under 90 words.",
@@ -1301,6 +1421,17 @@ class ChatPostReq(BaseModel):
     content: str = Field(..., min_length=1, max_length=2000)
 
 
+class BotChatReq(BaseModel):
+    bot_name: str = "AetherBot"
+    message: str = ""
+
+
+class NearbyReq(BaseModel):
+    username: str
+    latitude: float
+    longitude: float
+
+
 class ConfessionCreateReq(BaseModel):
     content: str = Field(..., min_length=1, max_length=2000)
     is_anonymous: bool = True
@@ -1356,7 +1487,7 @@ class ShopBuyReq(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Health, Static & Auth Endpoints
+# Health, Static, Template & Auth Endpoints
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health():
@@ -1367,11 +1498,13 @@ def health():
     }
 
 
-@app.get("/")
-def serve_index():
+@app.get("/", response_class=HTMLResponse)
+def serve_index(request: Request):
+    if os.path.exists("templates/index.html"):
+        return templates.TemplateResponse("index.html", {"request": request, "bots": REALM_BOTS})
     if os.path.exists("index.html"):
         return FileResponse("index.html")
-    return JSONResponse({"message": "API running. Place index.html in project root."})
+    return JSONResponse({"message": "API running. Place templates/index.html or index.html in project root."})
 
 
 @app.get("/admin.html")
@@ -1581,6 +1714,74 @@ def buy_shop_item(req: ShopBuyReq, current_user: Dict[str, Any] = Depends(get_cu
 
 
 # ---------------------------------------------------------------------------
+# Realm Bots, Enmusubi Nearby & Global Radio
+# ---------------------------------------------------------------------------
+@app.get("/api/bots")
+def get_realm_bots():
+    return {"bots": REALM_BOTS}
+
+
+@app.post("/api/bot/chat")
+async def chat_with_realm_bot(req: BotChatReq):
+    bot_name = req.bot_name or "AetherBot"
+    user_msg = req.message or ""
+    bot_info = REALM_BOTS.get(bot_name, {"role": "Realm Citizen", "style": "friendly"})
+
+    reply = await call_smart_gemini(
+        f"You are {bot_name}, the {bot_info['role']} in the C9nnect virtual realm. "
+        f"Your personality is {bot_info['style']}. Reply in 1-2 short, engaging sentences.",
+        user_msg,
+        fallback=f"[{bot_info['role']}] {bot_name} nods in {bot_info['style']} fashion: '{user_msg}'!",
+    )
+    return {"bot": bot_name, "role": bot_info["role"], "reply": reply}
+
+
+@app.post("/api/enmusubi/nearby")
+def update_and_find_nearby(req: NearbyReq):
+    conn = get_db_connection()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "UPDATE users SET latitude = %s, longitude = %s, last_seen = NOW() WHERE username = %s",
+                (req.latitude, req.longitude, req.username),
+            )
+            cur.execute(
+                """
+                SELECT username, latitude, longitude
+                FROM users
+                WHERE username != %s
+                  AND latitude IS NOT NULL
+                  AND longitude IS NOT NULL
+                  AND last_seen > NOW() - INTERVAL '30 minutes'
+                """,
+                (req.username,),
+            )
+            others = cur.fetchall()
+            conn.commit()
+
+        nearby = []
+        for u in others:
+            dist = round(haversine_km(req.latitude, req.longitude, u["latitude"], u["longitude"]), 1)
+            nearby.append({"username": u["username"], "distance_km": dist})
+        nearby.sort(key=lambda x: x["distance_km"])
+        return {"nearby_users": nearby}
+    finally:
+        release_db_connection(conn)
+
+
+@app.get("/api/radio/stations")
+def get_live_radio():
+    return {
+        "stations": [
+            {"name": "Lofi Girl Chill Beats", "url": "https://play.streamafrica.net/lofiradio"},
+            {"name": "Synthwave Nightride FM", "url": "https://stream.nightride.fm/nightride.m4a"},
+            {"name": "Tokyo Shibuya Anime Radio", "url": "https://cast1.torontocast.com:2120/stream"},
+            {"name": "Deep Ambient Tavern", "url": "https://ice1.somafm.com/dronezone-128-mp3"},
+        ]
+    }
+
+
+# ---------------------------------------------------------------------------
 # Users, Honor, Friends & Real-Time DMs
 # ---------------------------------------------------------------------------
 @app.get("/api/users")
@@ -1662,6 +1863,34 @@ def get_friends(current_user: Dict[str, Any] = Depends(get_current_user)):
         release_db_connection(conn)
 
 
+@app.post("/api/friends/request")
+async def send_friend_request_legacy(request: Request):
+    data = await request.json()
+    sender = data.get("sender")
+    receiver = data.get("receiver")
+    if not sender or not receiver:
+        raise HTTPException(status_code=400, detail="sender and receiver are required")
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO friendships (sender, receiver) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                (sender, receiver),
+            )
+            cur.execute(
+                """
+                INSERT INTO friends (requester, addressee, status)
+                VALUES (%s, %s, 'pending')
+                ON CONFLICT (requester, addressee) DO NOTHING
+                """,
+                (sender, receiver),
+            )
+            conn.commit()
+        return {"status": "sent"}
+    finally:
+        release_db_connection(conn)
+
+
 @app.post("/api/friends/action")
 async def friend_action(req: FriendActionReq, current_user: Dict[str, Any] = Depends(get_current_user)):
     uname = current_user["username"]
@@ -1684,6 +1913,10 @@ async def friend_action(req: FriendActionReq, current_user: Dict[str, Any] = Dep
                     """,
                     (uname, target),
                 )
+                cur.execute(
+                    "INSERT INTO friendships (sender, receiver) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                    (uname, target),
+                )
             elif req.action == "accept":
                 cur.execute(
                     "UPDATE friends SET status = 'accepted' WHERE requester = %s AND addressee = %s",
@@ -1692,6 +1925,10 @@ async def friend_action(req: FriendActionReq, current_user: Dict[str, Any] = Dep
             elif req.action == "decline":
                 cur.execute(
                     "DELETE FROM friends WHERE (requester = %s AND addressee = %s) OR (requester = %s AND addressee = %s)",
+                    (target, uname, uname, target),
+                )
+                cur.execute(
+                    "DELETE FROM friendships WHERE (sender = %s AND receiver = %s) OR (sender = %s AND receiver = %s)",
                     (target, uname, uname, target),
                 )
             conn.commit()
@@ -1729,6 +1966,31 @@ def get_dms(other_user: str, current_user: Dict[str, Any] = Depends(get_current_
         release_db_connection(conn)
 
 
+@app.post("/api/dm/send")
+async def send_private_dm_legacy(request: Request):
+    data = await request.json()
+    sender = data.get("sender")
+    receiver = data.get("receiver")
+    content = (data.get("content") or "").strip()
+    if not sender or not receiver or not content:
+        raise HTTPException(status_code=400, detail="sender, receiver, and content are required")
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO private_messages (sender, receiver, content) VALUES (%s, %s, %s)",
+                (sender, receiver, content),
+            )
+            cur.execute(
+                "INSERT INTO direct_messages (sender, recipient, content) VALUES (%s, %s, %s)",
+                (sender, receiver, content),
+            )
+            conn.commit()
+        return {"status": "delivered"}
+    finally:
+        release_db_connection(conn)
+
+
 @app.post("/api/dms")
 async def send_dm(req: DmSendReq, current_user: Dict[str, Any] = Depends(get_current_user)):
     uname = current_user["username"]
@@ -1747,6 +2009,10 @@ async def send_dm(req: DmSendReq, current_user: Dict[str, Any] = Depends(get_cur
                 (uname, req.recipient, req.content.strip()),
             )
             msg = dict(cur.fetchone())
+            cur.execute(
+                "INSERT INTO private_messages (sender, receiver, content) VALUES (%s, %s, %s)",
+                (uname, req.recipient, req.content.strip()),
+            )
             conn.commit()
 
         pair = sorted([uname, req.recipient])
@@ -1761,6 +2027,84 @@ async def send_dm(req: DmSendReq, current_user: Dict[str, Any] = Depends(get_cur
 # ---------------------------------------------------------------------------
 # Chat Rooms, Smart Bots, Giveaways & Counting Endpoints
 # ---------------------------------------------------------------------------
+@app.post("/api/chat/command")
+async def handle_chat_command(request: Request):
+    payload = await request.json()
+    text = (payload.get("message") or "").strip()
+    user = payload.get("user", "Guest")
+    room = payload.get("room", "global")
+
+    if text.lower().startswith("/play "):
+        query = text[6:].strip()
+        video = await search_youtube_first(query)
+        if video:
+            return {
+                "type": "youtube_sync",
+                "bot": "AetherBot",
+                "message": f"Now queuing: {video['title']}",
+                "video_id": video["video_id"],
+            }
+        return {"type": "error", "bot": "AetherBot", "message": "No embeddable video found."}
+
+    if text.lower().startswith("/meme"):
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            try:
+                r = await client.get("https://meme-api.com/gimme")
+                if r.status_code == 200:
+                    m = r.json()
+                    return {
+                        "type": "meme",
+                        "bot": "Jinx",
+                        "title": m.get("title"),
+                        "image_url": m.get("url"),
+                    }
+            except Exception:
+                pass
+        return {"type": "text", "bot": "Jinx", "message": "Meme vault temporarily jammed!"}
+
+    if text.lower().startswith("/rps"):
+        parts = text.split()
+        user_choice = parts[1].lower() if len(parts) > 1 else random.choice(["rock", "paper", "scissors"])
+        bot_choice = random.choice(["rock", "paper", "scissors"])
+        outcomes = {
+            ("rock", "scissors"): "You win!",
+            ("paper", "rock"): "You win!",
+            ("scissors", "paper"): "You win!",
+        }
+        if user_choice == bot_choice:
+            result = "It's a tie!"
+        elif (user_choice, bot_choice) in outcomes:
+            result = outcomes[(user_choice, bot_choice)]
+        else:
+            result = "Riven wins!"
+        return {
+            "type": "text",
+            "bot": "Riven",
+            "message": f"{user} chose {user_choice}, I chose {bot_choice}. {result}",
+        }
+
+    if text.lower().startswith("/icebreaker"):
+        prompts = [
+            "If you could teleport into any anime world for 24 hours, where are you going?",
+            "What is one song you can never skip when it comes on?",
+            "Night owl or early bird—and what's your late-night snack?",
+            "If our guild had a secret base, what would the password be?",
+        ]
+        return {"type": "text", "bot": "Lyra", "message": random.choice(prompts)}
+
+    if DATABASE_URL and (text.startswith("/") or text.lower().startswith("owo ") or "@c9bot" in text.lower()):
+        conn = get_db_connection()
+        try:
+            bot_msgs = await process_bot_command(conn, room, user, text)
+            conn.commit()
+            if bot_msgs:
+                return {"type": "bot_batch", "messages": bot_msgs}
+        finally:
+            release_db_connection(conn)
+
+    return {"type": "user_msg", "user": user, "message": text}
+
+
 @app.get("/api/chat/{room}")
 def get_chat_history(room: str, limit: int = 80):
     conn = get_db_connection()
@@ -2160,6 +2504,7 @@ async def youtube_search(q: str = Query(..., min_length=1)):
                         "part": "snippet",
                         "q": q,
                         "type": "video",
+                        "videoEmbeddable": "true",
                         "maxResults": 6,
                         "key": YOUTUBE_API_KEY,
                     },
@@ -2491,10 +2836,14 @@ def admin_delete_confession(confession_id: int):
 
 
 # ---------------------------------------------------------------------------
-# WebSocket Endpoint (/ws/{room}) — Chat, Sync & WebRTC Voice Signaling
+# WebSocket Endpoints (/ws/{channel}) — Chat, Sync, Voice & Ema Wishes
 # ---------------------------------------------------------------------------
-@app.websocket("/ws/{room}")
-async def websocket_room(websocket: WebSocket, room: str, token: Optional[str] = Query(default=None)):
+@app.websocket("/ws/{channel}")
+async def websocket_endpoint(
+    websocket: WebSocket,
+    channel: str,
+    token: Optional[str] = Query(default=None),
+):
     user_info: Dict[str, Any] = {"username": f"Guest_{secrets.token_hex(2)}"}
     if token:
         claims = decode_token(token)
@@ -2502,12 +2851,12 @@ async def websocket_room(websocket: WebSocket, room: str, token: Optional[str] =
             user_info["username"] = claims["username"]
 
     uname = user_info["username"]
-    await manager.connect(room, websocket, user_info)
+    await manager.connect(channel, websocket, user_info)
     await manager.broadcast(
-        room,
+        channel,
         {
             "type": "presence_join",
-            "room": room,
+            "room": channel,
             "user": uname,
             "timestamp": now_utc().isoformat(),
         },
@@ -2523,6 +2872,23 @@ async def websocket_room(websocket: WebSocket, room: str, token: Optional[str] =
             except Exception:
                 data = {"type": "chat", "content": raw}
 
+            if channel == "ema_wishes" and data.get("action") == "new_wish":
+                conn = get_db_connection()
+                try:
+                    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                        cur.execute(
+                            "INSERT INTO ema_wishes (author, content) VALUES (%s, %s) RETURNING id, author, content, created_at",
+                            (data.get("author") or uname, data.get("content", "")),
+                        )
+                        row = dict(cur.fetchone())
+                        conn.commit()
+                    row["created_at"] = str(row["created_at"])
+                    data["wish"] = row
+                finally:
+                    release_db_connection(conn)
+                await manager.broadcast(channel, data)
+                continue
+
             msg_type = data.get("type", "chat")
 
             if msg_type == "ping":
@@ -2530,10 +2896,10 @@ async def websocket_room(websocket: WebSocket, room: str, token: Optional[str] =
 
             elif msg_type == "typing":
                 await manager.broadcast(
-                    room,
+                    channel,
                     {
                         "type": "typing",
-                        "room": room,
+                        "room": channel,
                         "user": uname,
                         "is_typing": bool(data.get("is_typing", True)),
                     },
@@ -2544,15 +2910,15 @@ async def websocket_room(websocket: WebSocket, room: str, token: Optional[str] =
                 muted = bool(data.get("muted", False))
                 speaking = bool(data.get("speaking", False))
                 if in_voice:
-                    manager.voice_participants[room][uname] = {"muted": muted, "speaking": speaking}
+                    manager.voice_participants[channel][uname] = {"muted": muted, "speaking": speaking}
                 else:
-                    manager.voice_participants[room].pop(uname, None)
+                    manager.voice_participants[channel].pop(uname, None)
 
                 await manager.broadcast(
-                    room,
+                    channel,
                     {
                         "type": "voice_state",
-                        "room": room,
+                        "room": channel,
                         "user": uname,
                         "in_voice": in_voice,
                         "muted": muted,
@@ -2562,10 +2928,10 @@ async def websocket_room(websocket: WebSocket, room: str, token: Optional[str] =
 
             elif msg_type == "webrtc_signal":
                 await manager.broadcast(
-                    room,
+                    channel,
                     {
                         "type": "webrtc_signal",
-                        "room": room,
+                        "room": channel,
                         "from": uname,
                         "to": data.get("to"),
                         "signal": data.get("signal"),
@@ -2585,24 +2951,24 @@ async def websocket_room(websocket: WebSocket, room: str, token: Optional[str] =
                             VALUES (%s, %s, FALSE, %s)
                             RETURNING *
                             """,
-                            (room, uname, content),
+                            (channel, uname, content),
                         )
                         saved = dict(cur.fetchone())
-                        bot_msgs = await process_bot_command(conn, room, uname, content)
+                        bot_msgs = await process_bot_command(conn, channel, uname, content)
                         conn.commit()
 
-                    await manager.broadcast(room, {"type": "chat_message", "message": saved})
+                    await manager.broadcast(channel, {"type": "chat_message", "message": saved})
                     for bm in (bot_msgs or []):
-                        await manager.broadcast(room, {"type": "bot_message", "message": bm})
+                        await manager.broadcast(channel, {"type": "bot_message", "message": bm})
                 finally:
                     release_db_connection(conn)
 
             elif msg_type == "media_sync":
                 await manager.broadcast(
-                    room,
+                    channel,
                     {
                         "type": "media_sync",
-                        "channel_key": data.get("channel_key", room),
+                        "channel_key": data.get("channel_key", channel),
                         "lounge_id": data.get("lounge_id"),
                         "video_id": data.get("video_id"),
                         "title": data.get("title"),
@@ -2614,8 +2980,8 @@ async def websocket_room(websocket: WebSocket, room: str, token: Optional[str] =
                 )
 
     except WebSocketDisconnect:
-        await manager.disconnect(room, websocket)
+        await manager.disconnect(channel, websocket)
         await manager.broadcast_presence()
     except Exception:
-        await manager.disconnect(room, websocket)
+        await manager.disconnect(channel, websocket)
         await manager.broadcast_presence()

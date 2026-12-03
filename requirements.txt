@@ -10,3 +10,4 @@ google-genai>=1.0.0
 websockets==13.0.1
 psycopg2-binary==2.9.9
 python-multipart
+jinja2

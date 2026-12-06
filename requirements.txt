@@ -10,4 +10,12 @@ google-genai>=1.0.0
 websockets==13.0.1
 psycopg2-binary==2.9.9
 python-multipart
+Flask==3.0.3
+Flask-Cors==4.0.1
+Flask-SocketIO==5.3.6
+eventlet==0.36.1
+psycopg2-binary==2.9.9
+PyJWT==2.8.0
+Werkzeug==3.0.3
+gunicorn==22.0.0
 jinja2

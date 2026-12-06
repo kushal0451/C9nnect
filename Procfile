@@ -1,1 +1,1 @@
-web: uvicorn app:app --host 0.0.0.0 --port $PORT
+web: gunicorn --worker-class eventlet -w 1 app:app

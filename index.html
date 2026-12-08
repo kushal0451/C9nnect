@@ -1966,7 +1966,12 @@
         <h3 class="display-heading font-bold text-lg text-amber-300">Daily Fate Wheel</h3>
         <button type="button" onclick="$('spinWheelModal').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
       </div>
-      <div id="wheelDisplay" class="w-32 h-32 mx-auto rounded-full border-4 border-amber-400 bg-gradient-to-br from-amber-500/20 to-purple-600/20 flex items-center justify-center text-3xl font-extrabold shadow-xl transition-transform duration-700">🎡</div>
+      <div class="relative flex items-center justify-center my-2">
+          <!-- Glowing Top Pointer -->
+          <div class="absolute -top-3 z-20 w-0 h-0 border-l-[12px] border-l-transparent border-r-[12px] border-r-transparent border-t-[22px] border-t-yellow-300 drop-shadow-[0_0_10px_rgba(250,204,21,0.9)]"></div>
+          <canvas id="fateWheelCanvas" width="310" height="310" class="rounded-full shadow-[0_0_40px_var(--accent-glow)]"></canvas>
+        </div>
+
       <p id="wheelResultText" class="text-xs text-slate-300">Spin once a day for bonus XP or Honor!</p>
       <button type="button" onclick="spinDailyWheel()" id="spinWheelBtn" class="theme-btn-primary w-full py-2.5 rounded-xl text-xs font-bold">Spin Now!</button>
     </div>

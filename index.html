@@ -1992,7 +1992,7 @@
   <div id="toastContainer" role="status" aria-live="polite" class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 z-50 flex flex-col items-center sm:items-end space-y-2 pointer-events-none"></div>
 
   <script>
-
+let activeGlobalKbTab = 'Kitsune';
     // Early standalone tab switcher so tabs always respond immediately on click or touch
     window.forceRealmTab = function(tabId) {
       const valid = ['home', 'dice', 'live', 'confessions', 'profile', 'club', 'arcade', 'tools', 'secret'];
@@ -5508,7 +5508,7 @@
 
   
     // Separate Global C9nnect Website Keyboard Logic
-    let activeGlobalKbTab = 'keys';
+    
     let globalKbShift = false;
     let lastFocusedKbInput = null;
     document.addEventListener('focusin', (e) => {

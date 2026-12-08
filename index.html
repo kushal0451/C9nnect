@@ -1958,7 +1958,6 @@
     </div>
   </div>
 
-
   <!-- Daily Spin Wheel Modal -->
   <div id="spinWheelModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
     <div class="glass-modal p-6 rounded-3xl max-w-sm w-full text-center space-y-4 shadow-2xl">
@@ -3963,23 +3962,84 @@ let activeGlobalKbTab = 'Kitsune';
       renderTavernPoll();
       showToast('Live poll published!');
     }
+const WHEEL_SEGMENTS = [
+      { label: '+500 C9', color: '#ec4899' },
+      { label: 'SSR CARD', color: '#8b5cf6' },
+      { label: '+150 C9', color: '#0284c7' },
+      { label: '+1000 C9', color: '#eab308' },
+      { label: '+100 C9', color: '#16a34a' },
+      { label: '2X XP', color: '#ea580c' },
+      { label: '+250 C9', color: '#0891b2' },
+      { label: 'JACKPOT', color: '#e11d48' },
+    ];
 
-    // Daily Spin Wheel
-    function openSpinWheelModal() { $('spinWheelModal').classList.remove('hidden'); }
-    let spunToday = false;
-    function spinDailyWheel() {
-      if (spunToday) return showToast('Already spun today—come back tomorrow!');
-      spunToday = true;
-      const wheel = $('wheelDisplay');
-      wheel.style.transform = 'rotate(1080deg)';
-      setTimeout(async () => {
-        const rewards = [{ label: '+30 XP', xp: 30 }, { label: '+50 XP', xp: 50 }, { label: '+25 Honor', xp: 25 }];
-        const win = rewards[Math.floor(Math.random() * rewards.length)];
-        $('wheelResultText').textContent = `You won ${win.label}!`;
-        awardXp(win.xp); addNotification(`Daily Wheel: Won ${win.label}!`);
-      }, 720);
+    function drawFateWheel(rotRad = 0) {
+      const canvas = document.getElementById('fateWheelCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      const radius = cx - 10;
+      const arc = (Math.PI * 2) / WHEEL_SEGMENTS.length;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      WHEEL_SEGMENTS.forEach((seg, i) => {
+        const start = rotRad + i * arc;
+        const end = start + arc;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, start, end);
+        ctx.closePath();
+        ctx.fillStyle = seg.color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.stroke();
+
+        // Segment Text
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(start + arc / 2);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(seg.label, radius - 16, 4);
+        ctx.restore();
+      });
+
+      // Center Hub
+      ctx.beginPath();
+      ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f0a19';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#facc15';
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('C9', cx, cy + 4);
     }
 
+    async function spinAnimatedFateWheel() {
+      if (isWheelSpinning) return;
+      isWheelSpinning = true;
+      const btn = document.getElementById('spinWheelBtn');
+      btn.disabled = true;
+
+      const res = await fetch('/api/wheel/spin', { method: 'POST' });
+      const data = await res.json();
+      const prize = data.prize;
+      const segCount = WHEEL_SEGMENTS.length;
+      const arc = (Math.PI * 2) / segCount;
+      // Align prize slice to top pointer (-PI/2)
+      const targetAngle = -Math.PI / 2 - (prize.id * arc + arc / 2);
+      const startRot = wheelRotation;
+      const finalRot = startRot + Math.PI * 10 + ((targetAngle - startRot) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+
+      const duration = 3600;
+      const startTime = performance.now();
     // Achievements & Share Card
     function renderAchievements() {
       const list = [

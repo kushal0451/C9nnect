@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="sakura-shrine">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>C9 Realm — Synchronized Lounges, 30 AI Bots & Motion Boss Arena</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* =====================================================================
+       CHANGE #1: HEADER & STATUS BAR OVERLAP FIX + MOBILE SAFE-AREA SPACING
+       CHANGE #8: 8 BESPOKE THEME SUB-STYLES & LIVE 2D ENVIRONMENTS
+    ===================================================================== */
+    :root {
+      --bg-primary: #0f0a19;
+      --bg-secondary: #1a112b;
+      --bg-panel: rgba(28, 18, 46, 0.88);
+      --accent-1: #ff7eb3;
+      --accent-2: #a855f7;
+      --accent-glow: rgba(255, 126, 179, 0.35);
+      --text-main: #fdf4ff;
+      --text-muted: #c4b5fd;
+      --border-color: rgba(255, 126, 179, 0.28);
+      --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    [data-theme="sakura-shrine"] {
+      --bg-primary: #140b18;
+      --bg-secondary: #221129;
+      --bg-panel: rgba(36, 18, 44, 0.88);
+      --accent-1: #ff7eb3;
+      --accent-2: #f43f5e;
+      --accent-glow: rgba(255, 126, 179, 0.38);
+      --text-main: #fff1f2;
+      --text-muted: #fbcfe8;
+      --border-color: rgba(255, 126, 179, 0.3);
+    }
+
+    [data-theme="torii-shrine"] {
+      --bg-primary: #170909;
+      --bg-secondary: #291010;
+      --bg-panel: rgba(42, 16, 16, 0.9);
+      --accent-1: #ef4444;
+      --accent-2: #f59e0b;
+      --accent-glow: rgba(239, 68, 68, 0.38);
+      --text-main: #fef2f2;
+      --text-muted: #fecaca;
+      --border-color: rgba(239, 68, 68, 0.32);
+    }
+
+    [data-theme="fireflies"] {
+      --bg-primary: #071310;
+      --bg-secondary: #0e241d;
+      --bg-panel: rgba(14, 36, 29, 0.88);
+      --accent-1: #a3e635;
+      --accent-2: #34d399;
+      --accent-glow: rgba(163, 230, 53, 0.35);
+      --text-main: #ecfdf5;
+      --text-muted: #a7f3d0;
+      --border-color: rgba(163, 230, 53, 0.28);
+    }
+
+    [data-theme="infinite-void"] {
+      --bg-primary: #05060c;
+      --bg-secondary: #0b0e1a;
+      --bg-panel: rgba(11, 14, 26, 0.92);
+      --accent-1: #818cf8;
+      --accent-2: #38bdf8;
+      --accent-glow: rgba(129, 140, 248, 0.35);
+      --text-main: #eef2ff;
+      --text-muted: #a5b4fc;
+      --border-color: rgba(129, 140, 248, 0.28);
+    }
+
+    [data-theme="cyberpunk"] {
+      --bg-primary: #070913;
+      --bg-secondary: #0f1629;
+      --bg-panel: rgba(15, 22, 41, 0.9);
+      --accent-1: #22d3ee;
+      --accent-2: #f43f5e;
+      --accent-glow: rgba(34, 211, 238, 0.4);
+      --text-main: #ecfeff;
+      --text-muted: #67e8f9;
+      --border-color: rgba(34, 211, 238, 0.35);
+    }
+
+    [data-theme="paper-lanterns"] {
+      --bg-primary: #180f07;
+      --bg-secondary: #2b1a0c;
+      --bg-panel: rgba(43, 26, 12, 0.9);
+      --accent-1: #fb923c;
+      --accent-2: #facc15;
+      --accent-glow: rgba(251, 146, 60, 0.38);
+      --text-main: #fff7ed;
+      --text-muted: #fed7aa;
+      --border-color: rgba(251, 146, 60, 0.32);
+    }
+
+    [data-theme="astral-ocean"] {
+      --bg-primary: #04101c;
+      --bg-secondary: #0a2036;
+      --bg-panel: rgba(10, 32, 54, 0.88);
+      --accent-1: #38bdf8;
+      --accent-2: #2dd4bf;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --text-main: #f0f9ff;
+      --text-muted: #bae6fd;
+      --border-color: rgba(56, 189, 248, 0.28);
+    }
+
+    [data-theme="celestial-gold"] {
+      --bg-primary: #141008;
+      --bg-secondary: #261e0e;
+      --bg-panel: rgba(38, 30, 14, 0.9);
+      --accent-1: #facc15;
+      --accent-2: #f59e0b;
+      --accent-glow: rgba(250, 204, 21, 0.35);
+      --text-main: #fefce8;
+      --text-muted: #fde047;
+      --border-color: rgba(250, 204, 21, 0.3);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      background: var(--bg-primary);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    /* Sticky Top Header with explicit stacking & flex-wrap so LV.8 badge NEVER overlaps Resonance Filter */
+    .c9-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border-color);
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* CHANGE #6: Fullscreen ML Boss Mode hides topbar & floating overlays cleanly */
+    body.boss-fullscreen-active .c9-topbar,
+    body.boss-fullscreen-active .c9-bottom-nav,
+    body.boss-fullscreen-active #bossLeaderboardOverlay {
+      display: none !important;
+    }
+
+    .glass-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.45), 0 0 18px var(--accent-glow);
+      backdrop-filter: blur(14px);
+    }
+
+    /* Holographic Pokemon-Style Spirit Card (CHANGE #4) */
+    .spirit-card {
+      position: relative;
+      border-radius: 16px;
+      padding: 10px;
+      background: linear-gradient(135deg, rgba(255,255,255,0.12), rgba(168,85,247,0.22), rgba(56,189,248,0.18));
+      border: 2px solid var(--accent-1);
+      box-shadow: 0 10px 28px rgba(0,0,0,0.6), 0 0 20px var(--accent-glow);
+      overflow: hidden;
+      max-width: 290px;
+    }
+    .spirit-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.22) 48%, transparent 65%);
+      pointer-events: none;
+      animation: holoSweep 4s infinite linear;
+    }
+    @keyframes holoSweep {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(120%); }
+    }
+
+    /* Theme-specific Chat Box Sub-Style Overlays (CHANGE #8) */
+    .chat-env-wrapper {
+      position: relative;
+      overflow: hidden;
+      border-radius: 18px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-secondary);
+    }
+    [data-theme="cyberpunk"] .chat-env-wrapper::before {
+      content: "SYS.TELEMETRY // C9-NETRUNNER-HUD [ONLINE]";
+      position: absolute;
+      top: 6px;
+      right: 12px;
+      font-family: monospace;
+      font-size: 10px;
+      color: #22d3ee;
+      opacity: 0.7;
+      pointer-events: none;
+      z-index: 5;
+    }
+    [data-theme="cyberpunk"] .chat-env-wrapper {
+      background-image: repeating-linear-gradient(0deg, rgba(34,211,238,0.04) 0px, rgba(34,211,238,0.04) 1px, transparent 1px, transparent 4px);
+    }
+    [data-theme="infinite-void"] .chat-env-wrapper::before {
+      content: "VOID_LOG::0x9F2A  [GRAVITY: 0.00G | RESONANCE: STABLE]";
+      position: absolute;
+      top: 6px;
+      left: 12px;
+      font-family: monospace;
+      font-size: 10px;
+      color: #818cf8;
+      opacity: 0.65;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    #chatEnvCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .chat-messages-scroll {
+      position: relative;
+      z-index: 2;
+      max-height: 410px;
+      min-height: 310px;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Crisp Pixel Art Sticker Canvas */
+    .pixel-sticker-canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- =====================================================================
+       TOP NAVIGATION & STATUS BAR (CHANGE #1 FIXED: ZERO OVERLAP)
+  ====================================================================== -->
+  <header class="c9-topbar">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl flex items-center justify-center font-black text-base shadow-lg"
+           style="background: linear-gradient(135deg, var(--accent-1), var(--accent-2)); color:#0b0714;">
+        C9
+      </div>
+      <div>
+        <div class="font-extrabold text-sm tracking-wide flex items-center gap-1.5">
+          <span>C9 REALM</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 font-mono">v2</span>
+        </div>
+        <div id="userStatusPill" class="text-[11px] font-semibold opacity-90" style="color: var(--accent-1);">
+          LV.8 SHADOW LORD / 1,895 C9
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 flex-wrap">
+      <!-- 8 Bespoke Themes Selector (CHANGE #8) -->
+      <select id="themeSelector" onchange="applyRealmTheme(this.value)"
+              class="text-xs font-semibold rounded-lg px-2.5 py-1.5 bg-black/40 border border-white/15 text-white focus:outline-none">
+        <option value="sakura-shrine">🌸 Sakura Shrine</option>
+        <option value="torii-shrine">⛩️ Torii Shrine</option>
+        <option value="fireflies">✨ Fireflies Dusk</option>
+        <option value="infinite-void">🌌 Infinite Void</option>
+        <option value="cyberpunk">⚡ Cyberpunk 2099</option>
+        <option value="paper-lanterns">🏮 Paper Lanterns</option>
+        <option value="astral-ocean">🌊 Astral Ocean</option>
+        <option value="celestial-gold">👑 Celestial Gold</option>
+      </select>
+
+      <button onclick="openAuthModal('login')" id="authHeaderBtn"
+              class="text-xs font-bold px-3 py-1.5 rounded-lg transition"
+              style="background: linear-gradient(135deg, var(--accent-1), var(--accent-2)); color:#090512;">
+        Account
+      </button>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       MAIN CONTAINER (FLOWS CLEANLY BELOW STICKY TOPBAR — ZERO COLLISION)
+  ====================================================================== -->
+  <main class="max-w-5xl mx-auto px-3 pt-4 pb-24 space-y-5">
+
+    <!-- Navigation Tabs -->
+    <nav class="grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl glass-card text-xs font-bold">
+      <button onclick="switchTab('lounges')" id="tab-lounges" class="py-2 rounded-xl transition bg-white/15">⛩️ Lounges</button>
+      <button onclick="switchTab('bots')" id="tab-bots" class="py-2 rounded-xl transition hover:bg-white/10">🤖 30 Bots</button>
+      <button onclick="switchTab('wheel')" id="tab-wheel" class="py-2 rounded-xl transition hover:bg-white/10">🎡 Wheel</button>
+      <button onclick="switchTab('cards')" id="tab-cards" class="py-2 rounded-xl transition hover:bg-white/10">🃏 Cards</button>
+      <button onclick="switchTab('boss')" id="tab-boss" class="py-2 rounded-xl transition hover:bg-white/10">⚔️ Boss ML</button>
+    </nav>
+
+    <!-- ===================================================================
+         SECTION 1: LOUNGES & SOUL RESONANCE FILTER (CHANGE #1)
+    ==================================================================== -->
+    <section id="view-lounges" class="space-y-4">
+      <div class="glass-card rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-mono uppercase tracking-widest opacity-75" style="color: var(--accent-1);">
+              SELECT SOUL RESONANCE FILTER
+            </div>
+            <h2 class="text-base font-extrabold">Synchronized Realm Lounges & Watch-Together</h2>
+          </div>
+          <div class="flex flex-wrap gap-1.5 text-xs font-bold">
+            <button onclick="filterLounges('ALL')" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25">ALL</button>
+            <button onclick="filterLounges('CHILL')" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20">🌸 CHILL</button>
+            <button onclick="filterLounges('GAMING')" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20">⚡ GAMING</button>
+            <button onclick="filterLounges('MYSTIC')" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20">🌌 MYSTIC</button>
+            <button onclick="filterLounges('ANIME')" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20">🏮 ANIME</button>
+          </div>
+        </div>
+
+        <div id="loungeGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+      </div>
+
+      <!-- Synchronized Live Radio / YouTube Watch-Together + Ema Wishes -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="glass-card rounded-2xl p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold uppercase tracking-wider" style="color: var(--accent-1);">📻 Synchronized Lounge Stream</span>
+            <span id="activeLoungeBadge" class="text-[11px] px-2 py-0.5 rounded bg-white/10 font-mono">Sakura Sanctuary</span>
+          </div>
+          <div class="aspect-video rounded-xl overflow-hidden border border-white/15 bg-black">
+            <iframe id="loungeYoutubeFrame" class="w-full h-full"
+              src="https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=0&rel=0"
+              title="C9 Live Radio" frameborder="0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen>
+            </iframe>
+          </div>
+          <div class="flex gap-2">
+            <input id="customYtInput" type="text" placeholder="Paste YouTube Video ID (e.g. 4xDzrJKXOOY)"
+                   class="flex-1 text-xs px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white focus:outline-none" />
+            <button onclick="syncYoutubeStream()" class="text-xs font-bold px-3 py-2 rounded-xl"
+                    style="background: var(--accent-1); color:#090512;">Sync</button>
+          </div>
+        </div>
+
+        <!-- Floating Ema Wishes Board -->
+        <div class="glass-card rounded-2xl p-4 space-y-2.5 flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-extrabold uppercase tracking-wider mb-2" style="color: var(--accent-1);">🎐 Shrine Ema Wishes</div>
+            <div id="emaWishesList" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+          </div>
+          <div class="flex gap-2 pt-2">
+            <input id="emaWishInput" type="text" placeholder="Write a wish on a wooden Ema plaque..."
+                   class="flex-1 text-xs px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white focus:outline-none" />
+            <button onclick="submitEmaWish()" class="text-xs font-bold px-3 py-2 rounded-xl"
+                    style="background: var(--accent-2); color:#fff;">Hang Wish</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         SECTION 2: 30 DISTINCT REALM BOTS & PRIVATE DM CHAT (CHANGES #2, #4, #7, #8)
+    ==================================================================== -->
+    <section id="view-bots" class="hidden space-y-4">
+      <!-- 30 Bots Selector Strip -->
+      <div class="glass-card rounded-2xl p-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-extrabold">🤖 30 Specialized Realm Bots</h2>
+            <p class="text-[11px] opacity-75">Tap any bot to open their private DM room & trigger live public API commands</p>
+          </div>
+          <input id="botSearchInput" oninput="renderBotGrid()" type="text" placeholder="Search 30 bots or /command..."
+                 class="text-xs px-3 py-1.5 rounded-xl bg-black/40 border border-white/15 text-white focus:outline-none" />
+        </div>
+        <div id="botsHorizontalGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 max-h-52 overflow-y-auto pr-1"></div>
+      </div>
+
+      <!-- Active Bot DM Room with Live 2D Canvas Environment (CHANGE #8) -->
+      <div class="chat-env-wrapper shadow-2xl">
+        <canvas id="chatEnvCanvas"></canvas>
+
+        <!-- Active Bot Header -->
+        <div class="relative z-10 flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/15 bg-black/35 backdrop-blur-md">
+          <div class="flex items-center gap-2.5">
+            <div id="activeBotAvatar" class="w-10 h-10 rounded-xl flex items-center justify-center text-xl bg-white/10 border border-white/20">🦊</div>
+            <div>
+              <div class="flex items-center gap-2">
+                <span id="activeBotName" class="font-extrabold text-sm">Yae Miko</span>
+                <span id="activeBotBadge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-pink-500/30 text-pink-200">SHRINE</span>
+              </div>
+              <div id="activeBotSpecialty" class="text-[11px] opacity-80">Daily spiritual fortunes, Ema blessings & poetic wisdom</div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button onclick="sendQuickCommand('/hunt')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/40">
+              🃏 /hunt
+            </button>
+            <button onclick="sendQuickCommand('/imagine celestial sakura shrine')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-purple-500/25 border border-purple-400/40 text-purple-200 hover:bg-purple-500/40">
+              🎨 /imagine
+            </button>
+            <button id="activeBotCmdBtn" onclick="triggerActiveBotCmd()" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25">
+              ✨ /fortune
+            </button>
+          </div>
+        </div>
+
+        <!-- Messages Stream -->
+        <div id="botChatMessages" class="chat-messages-scroll"></div>
+
+        <!-- Custom Pixel Sticker Drawer (CHANGE #7 FIXED: activeGlobalKbTab initialized safely BEFORE use) -->
+        <div id="pixelStickerDrawer" class="hidden relative z-10 border-t border-white/15 bg-black/75 p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="flex gap-1.5 text-[11px] font-bold" id="stickerCategoryTabs"></div>
+            <button onclick="toggleStickerDrawer(false)" class="text-xs px-2 py-0.5 rounded bg-white/10">✕</button>
+          </div>
+          <div id="pixelStickerGrid" class="grid grid-cols-6 sm:grid-cols-10 gap-2 max-h-44 overflow-y-auto p-1"></div>
+        </div>
+
+        <!-- Message Input Bar -->
+        <div class="relative z-10 p-3 border-t border-white/15 bg-black/45 flex items-center gap-2">
+          <button onclick="toggleStickerDrawer()" title="60 Transparent Pixel Animations"
+                  class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-bold">
+            👾
+          </button>
+          <input id="botMessageInput" onkeydown="if(event.key==='Enter') handleSendBotMessage()" type="text"
+                 placeholder="Message bot or type /hunt, /imagine, /anime, /pokemon, /weather..."
+                 class="flex-1 text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-white focus:outline-none" />
+          <button onclick="handleSendBotMessage()"
+                  class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold shadow-lg transition active:scale-95"
+                  style="background: linear-gradient(135deg, var(--accent-1), var(--accent-2)); color:#090512;">
+            Send
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         SECTION 3: UPGRADED DAILY FATE WHEEL (CHANGE #3)
+    ==================================================================== -->
+    <section id="view-wheel" class="hidden">
+      <div class="glass-card rounded-2xl p-5 flex flex-col items-center text-center space-y-4">
+        <div>
+          <span class="text-[11px] font-mono uppercase tracking-widest" style="color: var(--accent-1);">CELESTIAL SHRINE FORTUNE</span>
+          <h2 class="text-xl font-black">Daily Fate Wheel</h2>
+          <p class="text-xs opacity-80">Spin the multi-segment wheel for C9 Coins, XP Buffs, and SSR Spirit Cards</p>
+        </div>
+
+        <div class="relative flex items-center justify-center my-2">
+          <!-- Glowing Top Pointer -->
+          <div class="absolute -top-3 z-20 w-0 h-0 border-l-[12px] border-l-transparent border-r-[12px] border-r-transparent border-t-[22px] border-t-yellow-300 drop-shadow-[0_0_10px_rgba(250,204,21,0.9)]"></div>
+          <canvas id="fateWheelCanvas" width="310" height="310" class="rounded-full shadow-[0_0_40px_var(--accent-glow)]"></canvas>
+        </div>
+
+        <div id="wheelResultBanner" class="hidden px-4 py-2.5 rounded-xl bg-white/10 border border-yellow-400/40 text-sm font-extrabold text-yellow-200"></div>
+
+        <button id="spinWheelBtn" onclick="spinAnimatedFateWheel()"
+                class="px-8 py-3 rounded-2xl font-black text-sm tracking-wider uppercase shadow-xl transition transform active:scale-95"
+                style="background: linear-gradient(135deg, var(--accent-1), var(--accent-2)); color:#090512;">
+          ✨ Spin Fate Wheel
+        </button>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         SECTION 4: SPIRIT CARD COLLECTION DECK (CHANGE #4)
+    ==================================================================== -->
+    <section id="view-cards" class="hidden space-y-4">
+      <div class="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-extrabold">🃏 Holographic Spirit Card Grimoire</h2>
+          <p class="text-xs opacity-75">Captured via Ranger Kai (`/hunt`) & Prof. Oak-9 (`/pokemon`)</p>
+        </div>
+        <button onclick="summonNewSpiritCard()"
+                class="text-xs font-extrabold px-4 py-2 rounded-xl shadow"
+                style="background: linear-gradient(135deg, var(--accent-1), var(--accent-2)); color:#090512;">
+          + Summon Spirit Card (/hunt)
+        </button>
+      </div>
+      <div id="spiritDeckGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- ===================================================================
+         SECTION 5: CLEAN FULLSCREEN ML MOTION BOSS ARENA (CHANGE #6)
+    ==================================================================== -->
+    <section id="view-boss" class="hidden space-y-4">
+      <div id="bossArenaContainer" class="glass-card rounded-2xl p-4 space-y-3 relative">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold">⚔️ Motion-Tracking Boss Arena</h2>
+            <p class="text-xs opacity-75">Wave or strike in front of your camera (or tap Strike) to deal critical combo damage!</p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="toggleBossFullscreen()" id="bossFullscreenBtn"
+                    class="text-xs font-bold px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25">
+              ⛶ Clean Fullscreen
+            </button>
+            <button onclick="startBossWebcam()"
+                    class="text-xs font-bold px-3 py-1.5 rounded-xl"
+                    style="background: var(--accent-1); color:#090512;">
+              📷 Enable Motion Cam
+            </button>
+          </div>
+        </div>
+
+        <!-- Boss HP Bar -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-xs font-extrabold">
+            <span id="bossNameLabel">👹 CRIMSON ONI OVERLORD (TIER 1)</span>
+            <span id="bossHpLabel">10,000 / 10,000 HP</span>
+          </div>
+          <div class="w-full h-3.5 rounded-full bg-black/50 overflow-hidden border border-white/15">
+            <div id="bossHpBar" class="h-full transition-all duration-200" style="width:100%; background: linear-gradient(90deg, #ef4444, #f59e0b);"></div>
+          </div>
+        </div>
+
+        <!-- Webcam + Neon Boss Canvas -->
+        <div class="relative rounded-2xl overflow-hidden bg-black aspect-video max-h-[65vh] border border-white/15 flex items-center justify-center">
+          <video id="bossWebcamVideo" autoplay playsinline muted class="w-full h-full object-cover opacity-55 scale-x-[-1]"></video>
+          <canvas id="bossBattleCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+
+          <!-- Collapsible Leaderboard Overlay (Automatically hidden in Clean Fullscreen — CHANGE #6) -->
+          <div id="bossLeaderboardOverlay" class="absolute top-3 left-3 bg-black/75 backdrop-blur-md border border-white/15 rounded-xl p-2.5 text-[11px] max-w-[190px]">
+            <div class="font-extrabold text-yellow-300 mb-1">🏆 Top Boss Slayers</div>
+            <div id="bossLeaderboardList" class="space-y-0.5 opacity-90"></div>
+          </div>
+
+          <button onclick="triggerBossStrike(380)"
+                  class="absolute bottom-4 right-4 px-5 py-2.5 rounded-2xl font-black text-xs uppercase tracking-wider shadow-xl active:scale-90"
+                  style="background: linear-gradient(135deg, #f43f5e, #f59e0b); color:#fff;">
+            ⚡ Spirit Slash!
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =====================================================================
+       AUTH, OTP VERIFICATION & PASSWORD RESET MODAL (CHANGE #5 FIXED)
+  ====================================================================== -->
+  <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="authModalTitle" class="text-base font-black">⛩️ Enter C9 Realm</h3>
+        <button onclick="closeAuthModal()" class="text-xs px-2.5 py-1 rounded-lg bg-white/10">✕</button>
+      </div>
+
+      <!-- Mode Switcher -->
+      <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/40 text-xs font-bold">
+        <button onclick="setAuthMode('login')" id="authTabLogin" class="py-1.5 rounded-lg bg-white/15">Login</button>
+        <button onclick="setAuthMode('signup')" id="authTabSignup" class="py-1.5 rounded-lg">Sign Up</button>
+        <button onclick="setAuthMode('forgot')" id="authTabForgot" class="py-1.5 rounded-lg">Reset</button>
+      </div>
+
+      <div id="authFeedbackBox" class="hidden text-xs p-3 rounded-xl border"></div>
+
+      <div class="space-y-2.5">
+        <input id="authUsername" type="text" placeholder="Username (e.g. ShadowLord)"
+               class="hidden w-full text-xs px-3.5 py-2.5 rounded-xl bg-black/45 border border-white/15 text-white" />
+        <input id="authEmail" type="email" placeholder="Email address"
+               class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-black/45 border border-white/15 text-white" />
+        <input id="authPassword" type="password" placeholder="Password"
+               class="w-full text-xs px-3.5 py-2.5 rounded-xl bg-black/45 border border-white/15 text-white" />
+        <input id="authOtpCode" type="text" placeholder="6-Digit Verification / Reset Code"
+               class="hidden w-full text-xs px-3.5 py-2.5 rounded-xl bg-black/45 border border-yellow-400/50 text-yellow-200 font-mono tracking-widest" />
+      </div>
+
+      <button id="authSubmitBtn" onclick="submitAuthForm()"
+              class="w-full py-2.5 rounded-xl font-black text-xs uppercase tracking-wider"
+              style="background: linear-gradient(135deg, var(--accent-1), var(--accent-2)); color:#090512;">
+        Continue
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       GLOBAL STATE (DECLARED AT TOP TO PREVENT TDZ / ReferenceError — CHANGE #7)
+    ===================================================================== */
+    let activeGlobalKbTab = 'Kitsune';
+    let currentTab = 'lounges';
+    let currentTheme = localStorage.getItem('c9_theme') || 'sakura-shrine';
+    let authMode = 'login';
+    let authToken = localStorage.getItem('c9_token') || '';
+    let currentUser = JSON.parse(localStorage.getItem('c9_user') || 'null') || {
+      username: 'ShadowLord',
+      level: 8,
+      title: 'SHADOW LORD',
+      c9_coins: 1895
+    };
+
+    let allBots = [];
+    let activeBotId = 'bot_kitsune';
+    let wheelRotation = 0;
+    let isWheelSpinning = false;
+    let bossHp = 10000;
+    let bossMaxHp = 10000;
+    let bossTier = 1;
+    let totalBossDamage = 0;
+
+    /* =====================================================================
+       SAFE ERROR EXTRACTOR (FIXES "[object Object]" IN AUTH MODAL — CHANGE #5)
+    ===================================================================== */
+    function extractErrorMessage(errPayload, fallback = 'Request failed') {
+      if (!errPayload) return fallback;
+      if (typeof errPayload === 'string') return errPayload;
+      if (typeof errPayload.error === 'string') return errPayload.error;
+      if (typeof errPayload.detail === 'string') return errPayload.detail;
+      if (Array.isArray(errPayload.detail)) {
+        return errPayload.detail.map(d => d.msg || JSON.stringify(d)).join(', ');
+      }
+      if (typeof errPayload.message === 'string') return errPayload.message;
+      try { return JSON.stringify(errPayload); } catch (_) { return fallback; }
+    }
+
+    function updateUserHeaderPill() {
+      const pill = document.getElementById('userStatusPill');
+      if (pill) {
+        pill.textContent = `LV.${currentUser.level || 8} ${(currentUser.title || 'SHADOW LORD').toUpperCase()} / ${(currentUser.c9_coins || 1895).toLocaleString()} C9`;
+      }
+      const btn = document.getElementById('authHeaderBtn');
+      if (btn && currentUser && currentUser.email) {
+        btn.textContent = currentUser.username;
+      }
+    }
+
+    /* =====================================================================
+       TAB NAVIGATION
+    ===================================================================== */
+    function switchTab(tab) {
+      currentTab = tab;
+      ['lounges', 'bots', 'wheel', 'cards', 'boss'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+        document.getElementById(`tab-${t}`).classList.toggle('bg-white/15', t === tab);
+      });
+      if (tab === 'bots') {
+        resizeChatEnvCanvas();
+        loadBotMessages(activeBotId);
+      } else if (tab === 'wheel') {
+        drawFateWheel(wheelRotation);
+      } else if (tab === 'cards') {
+        loadSpiritCards();
+      } else if (tab === 'boss') {
+        loadBossLeaderboard();
+      }
+    }
+
+    /* =====================================================================
+       CHANGE #8: 8 BESPOKE THEMES + LIVE 2D MESSAGE BOX ATMOSPHERE CANVAS
+    ===================================================================== */
+    let envParticles = [];
+    function applyRealmTheme(theme) {
+      currentTheme = theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      localStorage.setItem('c9_theme', theme);
+      const sel = document.getElementById('themeSelector');
+      if (sel) sel.value = theme;
+      initThemeParticles();
+    }
+
+    function initThemeParticles() {
+      envParticles = [];
+      for (let i = 0; i < 28; i++) {
+        envParticles.push({
+          x: Math.random() * 800,
+          y: Math.random() * 500,
+          r: 1.5 + Math.random() * 3.5,
+          vx: (Math.random() - 0.5) * 0.8,
+          vy: currentTheme === 'paper-lanterns' ? -(0.3 + Math.random() * 0.7) : (0.25 + Math.random() * 0.6),
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+    }
+
+    function resizeChatEnvCanvas() {
+      const c = document.getElementById('chatEnvCanvas');
+      if (!c || !c.parentElement) return;
+      c.width = c.parentElement.clientWidth || 600;
+      c.height = c.parentElement.clientHeight || 460;
+    }
+
+    function animateChatEnvironment() {
+      const c = document.getElementById('chatEnvCanvas');
+      if (c && !document.getElementById('view-bots').classList.contains('hidden')) {
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, c.width, c.height);
+        envParticles.forEach(p => {
+          p.phase += 0.03;
+          p.x += p.vx + Math.sin(p.phase) * 0.35;
+          p.y += p.vy;
+          if (p.y > c.height + 10) p.y = -10;
+          if (p.y < -10) p.y = c.height + 10;
+          if (p.x > c.width + 10) p.x = -10;
+          if (p.x < -10) p.x = c.width + 10;
+
+          ctx.save();
+          if (currentTheme === 'fireflies') {
+            const alpha = 0.35 + 0.55 * Math.sin(p.phase * 1.5);
+            ctx.fillStyle = `rgba(163, 230, 53, ${alpha})`;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#a3e635';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (currentTheme === 'paper-lanterns') {
+            ctx.fillStyle = 'rgba(251, 146, 60, 0.28)';
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = '#fb923c';
+            ctx.fillRect(p.x - 4, p.y - 6, 8, 11);
+          } else if (currentTheme === 'cyberpunk') {
+            ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
+            ctx.strokeRect(p.x, p.y, 10, 2);
+          } else if (currentTheme === 'infinite-void') {
+            ctx.fillStyle = 'rgba(129, 140, 248, 0.45)';
+            ctx.fillRect(p.x, p.y, 2, 2);
+          } else {
+            // Sakura / Torii petals
+            ctx.fillStyle = currentTheme === 'torii-shrine' ? 'rgba(248, 113, 113, 0.32)' : 'rgba(255, 183, 213, 0.35)';
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y, p.r * 1.5, p.r * 0.8, p.phase, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+      }
+      requestAnimationFrame(animateChatEnvironment);
+    }
+
+    /* =====================================================================
+       LOUNGES & EMA WISHES
+    ===================================================================== */
+    async function filterLounges(tag = 'ALL') {
+      const res = await fetch(`/api/lounges?tag=${encodeURIComponent(tag)}`);
+      const data = await res.json();
+      const grid = document.getElementById('loungeGrid');
+      grid.innerHTML = (data.lounges || []).map(l => `
+        <div class="p-3.5 rounded-xl bg-black/35 border border-white/10 hover:border-pink-400/50 transition flex flex-col justify-between gap-2">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-extrabold text-sm">${l.name}</span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10">${l.resonance_tag}</span>
+            </div>
+            <p class="text-xs opacity-75 mt-1">${l.description}</p>
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            <span class="text-[11px] opacity-65">Theme: ${l.theme}</span>
+            <button onclick="joinLounge('${l.name}', '${l.youtube_video_id}', '${l.theme}')"
+                    class="text-xs font-bold px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25">
+              Enter Lounge →
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function joinLounge(name, ytId, theme) {
+      document.getElementById('activeLoungeBadge').textContent = name;
+      document.getElementById('loungeYoutubeFrame').src = `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0`;
+      applyRealmTheme(theme);
+    }
+
+    function syncYoutubeStream() {
+      const val = document.getElementById('customYtInput').value.trim();
+      if (!val) return;
+      const match = val.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+      const vid = match ? match[1] : val;
+      document.getElementById('loungeYoutubeFrame').src = `https://www.youtube.com/embed/${vid}?autoplay=1&rel=0`;
+    }
+
+    async function loadEmaWishes() {
+      const res = await fetch('/api/wishes');
+      const data = await res.json();
+      document.getElementById('emaWishesList').innerHTML = (data.wishes || []).map(w => `
+        <div class="p-2.5 rounded-xl bg-amber-950/35 border border-amber-400/25 text-xs">
+          <div class="font-bold text-amber-300">🎐 ${w.author_name}</div>
+          <div class="opacity-90 mt-0.5">${w.wish_text}</div>
+        </div>
+      `).join('');
+    }
+
+    async function submitEmaWish() {
+      const inp = document.getElementById('emaWishInput');
+      const wish_text = inp.value.trim();
+      if (!wish_text) return;
+      await fetch('/api/wishes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ author_name: currentUser.username || 'ShadowLord', wish_text, theme: currentTheme })
+      });
+      inp.value = '';
+      loadEmaWishes();
+    }
+
+    /* =====================================================================
+       CHANGE #2 & #4: 30 BOTS, WORKING DM PIPELINE & HOLOGRAPHIC SPIRIT CARDS
+    ===================================================================== */
+    async function loadBots() {
+      const res = await fetch('/api/bots');
+      const data = await res.json();
+      allBots = data.bots || [];
+      renderBotGrid();
+      selectBot(activeBotId);
+    }
+
+    function renderBotGrid() {
+      const q = (document.getElementById('botSearchInput')?.value || '').toLowerCase();
+      const filtered = allBots.filter(b =>
+        b.name.toLowerCase().includes(q) ||
+        b.role.toLowerCase().includes(q) ||
+        b.cmd.toLowerCase().includes(q)
+      );
+      document.getElementById('botsHorizontalGrid').innerHTML = filtered.map(b => `
+        <button onclick="selectBot('${b.id}')"
+                class="p-2 rounded-xl text-left border transition flex items-center gap-2 ${b.id === activeBotId ? 'bg-white/20 border-pink-400' : 'bg-black/35 border-white/10 hover:bg-white/10'}">
+          <span class="text-lg">${b.avatar}</span>
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold truncate">${b.name}</div>
+            <div class="text-[10px] font-mono opacity-75 truncate">${b.cmd}</div>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function selectBot(botId) {
+      activeBotId = botId;
+      const b = allBots.find(x => x.id === botId) || allBots[0];
+      if (!b) return;
+      document.getElementById('activeBotAvatar').textContent = b.avatar;
+      document.getElementById('activeBotName').textContent = b.name;
+      document.getElementById('activeBotBadge').textContent = b.badge;
+      document.getElementById('activeBotSpecialty').textContent = b.specialty;
+      document.getElementById('activeBotCmdBtn').textContent = `✨ ${b.cmd}`;
+      renderBotGrid();
+      loadBotMessages(botId);
+    }
+
+    function triggerActiveBotCmd() {
+      const b = allBots.find(x => x.id === activeBotId);
+      if (b) sendQuickCommand(b.cmd);
+    }
+
+    function renderSpiritCardHtml(card) {
+      if (!card) return '';
+      return `
+        <div class="spirit-card mt-2 text-left">
+          <div class="flex items-center justify-between text-[11px] font-black mb-1.5">
+            <span class="px-2 py-0.5 rounded bg-yellow-400/25 text-yellow-200 border border-yellow-400/40">${card.rarity}</span>
+            <span class="font-mono opacity-80">${card.card_code}</span>
+            <span class="px-2 py-0.5 rounded bg-white/15">${card.element}</span>
+          </div>
+          <img src="${card.art_url}" alt="${card.name}" class="w-full h-40 object-cover rounded-xl border border-white/20 mb-2" />
+          <div class="font-black text-sm">${card.name}</div>
+          <div class="text-[11px] font-semibold text-pink-300">★ ${card.ability_name}</div>
+          <div class="grid grid-cols-4 gap-1 text-center text-[10px] font-mono bg-black/45 rounded-lg p-1.5 my-1.5">
+            <div>HP<br><b>${card.hp}</b></div>
+            <div>ATK<br><b>${card.atk}</b></div>
+            <div>DEF<br><b>${card.def_stat}</b></div>
+            <div>SPD<br><b>${card.spd}</b></div>
+          </div>
+          <div class="text-[10px] italic opacity-80">${card.flavor_text}</div>
+        </div>
+      `;
+    }
+
+    function renderMessageBubble(m) {
+      const isBot = m.is_bot;
+      const cardData = typeof m.card_payload === 'string' ? JSON.parse(m.card_payload) : m.card_payload;
+      const isPixelSticker = m.content && m.content.startsWith('[PIXEL_STICKER:');
+      let bodyHtml = '';
+
+      if (isPixelSticker) {
+        const stickerId = m.content.replace('[PIXEL_STICKER:', '').replace(']', '');
+        bodyHtml = `<canvas data-sticker-id="${stickerId}" width="64" height="64" class="pixel-sticker-canvas w-16 h-16"></canvas>`;
+      } else {
+        bodyHtml = `<div class="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap">${m.content.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')}</div>`;
+      }
+
+      const imageHtml = (!cardData && m.image_url)
+        ? `<img src="${m.image_url}" class="mt-2 rounded-xl max-h-56 border border-white/20 object-cover" />`
+        : '';
+
+      return `
+        <div class="flex flex-col ${isBot ? 'items-start' : 'items-end'}">
+          <div class="text-[10px] font-bold opacity-75 mb-0.5 px-1">
+            ${m.sender_name} <span class="font-mono px-1.5 py-0.2 rounded bg-white/10">${m.sender_badge || ''}</span>
+          </div>
+          <div class="max-w-[85%] rounded-2xl px-3.5 py-2.5 ${isBot ? 'bg-black/55 border border-white/15' : 'bg-pink-500/25 border border-pink-400/40'}">
+            ${bodyHtml}
+            ${renderSpiritCardHtml(cardData)}
+            ${imageHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    async function loadBotMessages(botId) {
+      const res = await fetch(`/api/messages/bot_dm/${encodeURIComponent(botId)}`);
+      const data = await res.json();
+      const box = document.getElementById('botChatMessages');
+      box.innerHTML = (data.messages || []).map(renderMessageBubble).join('');
+      hydrateAllPixelStickers();
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendQuickCommand(cmdText) {
+      document.getElementById('botMessageInput').value = cmdText;
+      await handleSendBotMessage();
+    }
+
+    async function handleSendBotMessage() {
+      const inp = document.getElementById('botMessageInput');
+      const content = inp.value.trim();
+      if (!content) return;
+      inp.value = '';
+
+      const box = document.getElementById('botChatMessages');
+      box.insertAdjacentHTML('beforeend', renderMessageBubble({
+        sender_name: currentUser.username || 'ShadowLord',
+        sender_badge: 'LV.8 LORD',
+        is_bot: false,
+        content
+      }));
+      box.scrollTop = box.scrollHeight;
+
+      const headers = { 'Content-Type': 'application/json' };
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+
+      const res = await fetch('/api/messages/send', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          channel_type: 'bot_dm',
+          channel_id: activeBotId,
+          content,
+          sender_name: currentUser.username || 'ShadowLord'
+        })
+      });
+      const data = await res.json();
+      if (data.bot_reply) {
+        box.insertAdjacentHTML('beforeend', renderMessageBubble(data.bot_reply));
+        hydrateAllPixelStickers();
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    /* =====================================================================
+       CHANGE #7: 60 HIGH-QUALITY TRUE-ALPHA TRANSPARENT PIXEL ANIMATIONS
+    ===================================================================== */
+    const STICKER_CATEGORIES = ['Kitsune', 'Cyber', 'Spirits', 'Emotes', 'Weapons', 'Cosmic'];
+
+    function toggleStickerDrawer(forceState) {
+      const drawer = document.getElementById('pixelStickerDrawer');
+      const show = typeof forceState === 'boolean' ? forceState : drawer.classList.contains('hidden');
+      drawer.classList.toggle('hidden', !show);
+      if (show) renderStickerDrawer();
+    }
+
+    function renderStickerDrawer() {
+      const tabsEl = document.getElementById('stickerCategoryTabs');
+      tabsEl.innerHTML = STICKER_CATEGORIES.map(cat => `
+        <button onclick="activeGlobalKbTab='${cat}'; renderStickerDrawer();"
+                class="px-2 py-1 rounded-lg ${activeGlobalKbTab === cat ? 'bg-pink-500 text-black' : 'bg-white/10'}">
+          ${cat}
+        </button>
+      `).join('');
+
+      const catIdx = Math.max(0, STICKER_CATEGORIES.indexOf(activeGlobalKbTab));
+      const grid = document.getElementById('pixelStickerGrid');
+      let html = '';
+      for (let i = 0; i < 10; i++) {
+        const stickerId = catIdx * 10 + i;
+        html += `
+          <button onclick="sendPixelSticker(${stickerId})"
+                  class="p-1 rounded-xl bg-white/5 hover:bg-white/20 border border-white/10 flex items-center justify-center">
+            <canvas data-sticker-id="${stickerId}" width="32" height="32" class="pixel-sticker-canvas w-9 h-9"></canvas>
+          </button>
+        `;
+      }
+      grid.innerHTML = html;
+      hydrateAllPixelStickers();
+    }
+
+    function drawPixelSpriteFrame(ctx, id, tick) {
+      const w = ctx.canvas.width;
+      const h = ctx.canvas.height;
+      ctx.clearRect(0, 0, w, h); // True alpha transparency!
+      const s = w / 16;
+      const bounce = Math.round(Math.sin(tick * 0.15 + id) * 1);
+      const palettes = [
+        ['#ff7eb3', '#fff1f2', '#f43f5e'],
+        ['#22d3ee', '#0f172a', '#f43f5e'],
+        ['#a3e635', '#ecfccb', '#15803d'],
+        ['#facc15', '#fef9c3', '#d97706'],
+        ['#c084fc', '#f3e8ff', '#7e22ce'],
+        ['#38bdf8', '#e0f2fe', '#0284c7'],
+      ];
+      const [c1, c2, c3] = palettes[id % palettes.length];
+      const variant = id % 10;
+
+      const px = (x, y, col) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(Math.floor(x * s), Math.floor((y + bounce) * s), Math.ceil(s), Math.ceil(s));
+      };
+
+      // Ears / Crown / Horns based on variant
+      if (variant % 2 === 0) {
+        px(4, 2, c1); px(4, 3, c1); px(5, 3, c2);
+        px(11, 2, c1); px(11, 3, c1); px(10, 3, c2);
+      } else {
+        px(6, 2, '#facc15'); px(8, 1, '#facc15'); px(10, 2, '#facc15');
+      }
+
+      // Head / Core 16x16 pixel grid
+      for (let y = 4; y <= 11; y++) {
+        for (let x = 4; x <= 11; x++) {
+          if ((x === 4 || x === 11) && (y === 4 || y === 11)) continue;
+          px(x, y, y > 8 ? c2 : c1);
+        }
+      }
+
+      // Animated Eyes
+      const blink = (tick + id * 7) % 45 === 0;
+      if (!blink) {
+        px(6, 7, '#090512'); px(9, 7, '#090512');
+        px(6, 6, '#ffffff'); px(9, 6, '#ffffff');
+      } else {
+        px(6, 7, c3); px(9, 7, c3);
+      }
+
+      // Cheeks & Sparkles
+      px(5, 8, c3); px(10, 8, c3);
+      if ((tick + id) % 12 < 6) {
+        px(2, 4, '#facc15');
+        px(13, 10, '#38bdf8');
+      }
+    }
+
+    let stickerTick = 0;
+    function hydrateAllPixelStickers() {
+      document.querySelectorAll('.pixel-sticker-canvas').forEach(c => {
+        const id = parseInt(c.getAttribute('data-sticker-id') || '0', 10);
+        drawPixelSpriteFrame(c.getContext('2d'), id, stickerTick);
+      });
+    }
+    setInterval(() => {
+      stickerTick++;
+      hydrateAllPixelStickers();
+    }, 110);
+
+    async function sendPixelSticker(stickerId) {
+      toggleStickerDrawer(false);
+      await sendQuickCommand(`[PIXEL_STICKER:${stickerId}]`);
+    }
+
+    /* =====================================================================
+       CHANGE #3: ANIMATED MULTI-SEGMENT DAILY FATE WHEEL
+    ===================================================================== */
+    const WHEEL_SEGMENTS = [
+      { label: '+500 C9', color: '#ec4899' },
+      { label: 'SSR CARD', color: '#8b5cf6' },
+      { label: '+150 C9', color: '#0284c7' },
+      { label: '+1000 C9', color: '#eab308' },
+      { label: '+100 C9', color: '#16a34a' },
+      { label: '2X XP', color: '#ea580c' },
+      { label: '+250 C9', color: '#0891b2' },
+      { label: 'JACKPOT', color: '#e11d48' },
+    ];
+
+    function drawFateWheel(rotRad = 0) {
+      const canvas = document.getElementById('fateWheelCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      const radius = cx - 10;
+      const arc = (Math.PI * 2) / WHEEL_SEGMENTS.length;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      WHEEL_SEGMENTS.forEach((seg, i) => {
+        const start = rotRad + i * arc;
+        const end = start + arc;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, start, end);
+        ctx.closePath();
+        ctx.fillStyle = seg.color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.stroke();
+
+        // Segment Text
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(start + arc / 2);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(seg.label, radius - 16, 4);
+        ctx.restore();
+      });
+
+      // Center Hub
+      ctx.beginPath();
+      ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f0a19';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#facc15';
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('C9', cx, cy + 4);
+    }
+
+    async function spinAnimatedFateWheel() {
+      if (isWheelSpinning) return;
+      isWheelSpinning = true;
+      const btn = document.getElementById('spinWheelBtn');
+      btn.disabled = true;
+
+      const res = await fetch('/api/wheel/spin', { method: 'POST' });
+      const data = await res.json();
+      const prize = data.prize;
+      const segCount = WHEEL_SEGMENTS.length;
+      const arc = (Math.PI * 2) / segCount;
+      // Align prize slice to top pointer (-PI/2)
+      const targetAngle = -Math.PI / 2 - (prize.id * arc + arc / 2);
+      const startRot = wheelRotation;
+      const finalRot = startRot + Math.PI * 10 + ((targetAngle - startRot) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+
+      const duration = 3600;
+      const startTime = performance.now();
+
+      function step(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const ease = 1 - Math.pow(1 - t, 4);
+        wheelRotation = startRot + (finalRot - startRot) * ease;
+        drawFateWheel(wheelRotation);
+        if (t < 1) {
+          requestAnimationFrame(step);
+        } else {
+          isWheelSpinning = false;
+          btn.disabled = false;
+          currentUser.c9_coins = (currentUser.c9_coins || 1895) + (prize.coins || 150);
+          updateUserHeaderPill();
+          const banner = document.getElementById('wheelResultBanner');
+          banner.classList.remove('hidden');
+          banner.textContent = `🎉 You won ${prize.label} (+${prize.coins} C9 Coins)!`;
+        }
+      }
+      requestAnimationFrame(step);
+    }
+
+    /* =====================================================================
+       SPIRIT DECK VIEW
+    ===================================================================== */
+    async function loadSpiritCards() {
+      const res = await fetch('/api/cards');
+      const data = await res.json();
+      document.getElementById('spiritDeckGrid').innerHTML = (data.cards || []).map(renderSpiritCardHtml).join('');
+    }
+
+    async function summonNewSpiritCard() {
+      await fetch('/api/messages/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel_type: 'bot_dm', channel_id: 'bot_hunt', content: '/hunt' })
+      });
+      loadSpiritCards();
+    }
+
+    /* =====================================================================
+       CHANGE #5: AUTH, SIGN-UP, OTP VERIFICATION & PASSWORD RESET
+    ===================================================================== */
+    function openAuthModal(mode = 'login') {
+      document.getElementById('authModal').classList.remove('hidden');
+      setAuthMode(mode);
+    }
+    function closeAuthModal() {
+      document.getElementById('authModal').classList.add('hidden');
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      const fb = document.getElementById('authFeedbackBox');
+      fb.classList.add('hidden');
+      document.getElementById('authUsername').classList.toggle('hidden', mode !== 'signup');
+      document.getElementById('authPassword').classList.toggle('hidden', mode === 'verify' || mode === 'forgot');
+      document.getElementById('authOtpCode').classList.toggle('hidden', mode !== 'verify' && mode !== 'reset');
+      if (mode === 'reset') {
+        document.getElementById('authPassword').classList.remove('hidden');
+        document.getElementById('authPassword').placeholder = 'New Password';
+      } else {
+        document.getElementById('authPassword').placeholder = 'Password';
+      }
+      const titles = {
+        login: '⛩️ Login to C9 Realm',
+        signup: '✨ Create Soul Account',
+        verify: '📩 Enter 6-Digit Email OTP',
+        forgot: '🔑 Recover Account Password',
+        reset: '🔐 Set New Password'
+      };
+      document.getElementById('authModalTitle').textContent = titles[mode] || 'C9 Account';
+    }
+
+    function showAuthFeedback(msg, isError = false) {
+      const fb = document.getElementById('authFeedbackBox');
+      fb.classList.remove('hidden');
+      fb.className = `text-xs p-3 rounded-xl border ${isError ? 'bg-red-500/20 border-red-400/50 text-red-200' : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'}`;
+      fb.textContent = msg;
+    }
+
+    async function submitAuthForm() {
+      const username = document.getElementById('authUsername').value.trim();
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authPassword').value;
+      const code = document.getElementById('authOtpCode').value.trim();
+
+      let url = '/api/auth/login';
+      let payload = { email, password };
+
+      if (authMode === 'signup') {
+        url = '/api/auth/signup';
+        payload = { username, email, password };
+      } else if (authMode === 'verify') {
+        url = '/api/auth/verify-otp';
+        payload = { email, code };
+      } else if (authMode === 'forgot') {
+        url = '/api/auth/forgot-password';
+        payload = { email };
+      } else if (authMode === 'reset') {
+        url = '/api/auth/reset-password';
+        payload = { email, code, new_password: password };
+      }
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || data.ok === false) {
+          showAuthFeedback(extractErrorMessage(data, 'Authentication failed'), true);
+          return;
+        }
+
+        if (data.token) {
+          authToken = data.token;
+          localStorage.setItem('c9_token', authToken);
+        }
+        if (data.user) {
+          currentUser = data.user;
+          localStorage.setItem('c9_user', JSON.stringify(currentUser));
+          updateUserHeaderPill();
+        }
+
+        if (authMode === 'signup') {
+          setAuthMode('verify');
+          const preview = data.dev_otp ? ` (Code: ${data.dev_otp})` : '';
+          showAuthFeedback(`${data.message}${preview}`, false);
+          return;
+        }
+        if (authMode === 'forgot') {
+          setAuthMode('reset');
+          const preview = data.dev_otp ? ` (Code: ${data.dev_otp})` : '';
+          showAuthFeedback(`${data.message}${preview}`, false);
+          return;
+        }
+
+        showAuthFeedback(data.message || 'Success!', false);
+        setTimeout(closeAuthModal, 900);
+      } catch (err) {
+        showAuthFeedback(extractErrorMessage(err, 'Network error'), true);
+      }
+    }
+
+    /* =====================================================================
+       CHANGE #6: CLEAN FULLSCREEN ML MOTION BOSS ARENA
+    ===================================================================== */
+    function toggleBossFullscreen() {
+      const active = document.body.classList.toggle('boss-fullscreen-active');
+      document.getElementById('bossFullscreenBtn').textContent = active ? '✕ Exit Fullscreen' : '⛶ Clean Fullscreen';
+    }
+
+    async function startBossWebcam() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+        const video = document.getElementById('bossWebcamVideo');
+        video.srcObject = stream;
+        startMotionDetectionLoop(video);
+      } catch (e) {
+        alert('Camera permission unavailable—use the Spirit Slash button to battle!');
+      }
+    }
+
+    function startMotionDetectionLoop(video) {
+      const off = document.createElement('canvas');
+      off.width = 64;
+      off.height = 48;
+      const octx = off.getContext('2d');
+      let prevFrame = null;
+
+      setInterval(() => {
+        if (video.readyState < 2) return;
+        octx.drawImage(video, 0, 0, 64, 48);
+        const frame = octx.getImageData(0, 0, 64, 48).data;
+        if (prevFrame) {
+          let diff = 0;
+          for (let i = 0; i < frame.length; i += 16) {
+            diff += Math.abs(frame[i] - prevFrame[i]);
+          }
+          if (diff > 14000) {
+            triggerBossStrike(Math.min(950, Math.floor(diff / 35)));
+          }
+        }
+        prevFrame = new Uint8ClampedArray(frame);
+      }, 280);
+    }
+
+    function triggerBossStrike(dmg) {
+      bossHp = Math.max(0, bossHp - dmg);
+      totalBossDamage += dmg;
+      if (bossHp === 0) {
+        bossTier++;
+        bossMaxHp = 10000 * bossTier;
+        bossHp = bossMaxHp;
+        currentUser.c9_coins = (currentUser.c9_coins || 1895) + 500;
+        updateUserHeaderPill();
+        fetch('/api/boss/score', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: currentUser.username || 'ShadowLord', damage_dealt: totalBossDamage, boss_tier: bossTier })
+        }).then(loadBossLeaderboard);
+      }
+      document.getElementById('bossNameLabel').textContent = `👹 CRIMSON ONI OVERLORD (TIER ${bossTier})`;
+      document.getElementById('bossHpLabel').textContent = `${bossHp.toLocaleString()} / ${bossMaxHp.toLocaleString()} HP`;
+      document.getElementById('bossHpBar').style.width = `${(bossHp / bossMaxHp) * 100}%`;
+    }
+
+    async function loadBossLeaderboard() {
+      const res = await fetch('/api/boss/leaderboard');
+      const data = await res.json();
+      document.getElementById('bossLeaderboardList').innerHTML = (data.leaderboard || []).slice(0, 5).map((s, idx) => `
+        <div class="flex justify-between gap-2">
+          <span>#${idx + 1} ${s.username}</span>
+          <span class="font-mono text-amber-300">${s.damage_dealt.toLocaleString()}</span>
+        </div>
+      `).join('');
+    }
+
+    /* =====================================================================
+       BOOT APPLICATION
+    ===================================================================== */
+    window.addEventListener('resize', resizeChatEnvCanvas);
+    window.addEventListener('DOMContentLoaded', () => {
+      applyRealmTheme(currentTheme);
+      updateUserHeaderPill();
+      filterLounges('ALL');
+      loadEmaWishes();
+      loadBots();
+      drawFateWheel(0);
+      loadBossLeaderboard();
+      animateChatEnvironment();
+    });
+  </script>
+</body>
+</html>

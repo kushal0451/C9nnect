@@ -1,0 +1,903 @@
+import os
+import re
+import json
+import time
+import math
+import random
+import string
+import smtplib
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from typing import Optional, List, Dict, Any
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+
+import httpx
+import jwt
+import psycopg2
+from psycopg2.extras import RealDictCursor
+from passlib.context import CryptContext
+from fastapi import FastAPI, HTTPException, Depends, Header, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from pydantic import BaseModel, EmailStr
+
+# ---------------------------------------------------------------------------
+# CONFIGURATION & ENVIRONMENT
+# ---------------------------------------------------------------------------
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+JWT_SECRET = os.getenv("JWT_SECRET", "c9-realm-ultra-secret-key-2026")
+JWT_ALGO = "HS256"
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "")
+
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASS = os.getenv("SMTP_PASS", "")
+SMTP_FROM = os.getenv("SMTP_FROM", SMTP_USER or "noreply@c9realm.app")
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+app = FastAPI(title="C9 Realm Platform v2", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ---------------------------------------------------------------------------
+# IN-MEMORY FALLBACK STORE (IF DATABASE_URL IS NOT SET IN LOCAL DEV)
+# ---------------------------------------------------------------------------
+MEM_STORE: Dict[str, Any] = {
+    "users": {},
+    "otps": [],
+    "messages": [],
+    "cards": [],
+    "wishes": [
+        {"id": 1, "author_name": "Kitsune_Miko", "wish_text": "May every traveler find peace beneath the falling blossoms.", "theme": "sakura-shrine"},
+        {"id": 2, "author_name": "ZeroCool_99", "wish_text": "Hoping to pull an SSR Celestial Dragon Spirit Card tonight!", "theme": "cyberpunk"},
+        {"id": 3, "author_name": "AstralDrifter", "wish_text": "Safe travels across the Infinite Void.", "theme": "infinite-void"},
+    ],
+    "boss_scores": [
+        {"username": "ShadowLord_K", "damage_dealt": 48200, "boss_tier": 5},
+        {"username": "AetherValkyrie", "damage_dealt": 39450, "boss_tier": 4},
+        {"username": "NeonRonin", "damage_dealt": 31900, "boss_tier": 4},
+    ],
+    "lounges": [
+        {"id": 1, "slug": "sakura-sanctuary", "name": "Sakura Sanctuary", "description": "Main Shrine Lounge, Ema Wishes & Chill Lo-Fi Radio", "resonance_tag": "CHILL", "theme": "sakura-shrine", "youtube_video_id": "jfKfPfyJRdk", "youtube_playing": True},
+        {"id": 2, "slug": "cyber-nexus", "name": "Cyber Nexus 2099", "description": "Late-night netrunners, synthwave & AI bot duels", "resonance_tag": "GAMING", "theme": "cyberpunk", "youtube_video_id": "4xDzrJKXOOY", "youtube_playing": True},
+        {"id": 3, "slug": "void-observatory", "name": "Infinite Void Terminal", "description": "Deep lore, philosophy, stargazing & telemetry logs", "resonance_tag": "MYSTIC", "theme": "infinite-void", "youtube_video_id": "S_MOd40zlYU", "youtube_playing": True},
+        {"id": 4, "slug": "lantern-market", "name": "Paper Lantern Tavern", "description": "Watch-together cinema, trivia & Spirit Card trading", "resonance_tag": "ANIME", "theme": "paper-lanterns", "youtube_video_id": "rUxyKA_-grg", "youtube_playing": True},
+    ],
+}
+
+def get_db():
+    if not DATABASE_URL:
+        return None
+    try:
+        conn = psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+        return conn
+    except Exception as e:
+        print(f"[DB WARNING] Falling back to memory store: {e}")
+        return None
+
+def init_db():
+    conn = get_db()
+    if not conn:
+        return
+    try:
+        schema_path = os.path.join(os.path.dirname(__file__), "schema.sql")
+        if os.path.exists(schema_path):
+            with open(schema_path, "r", encoding="utf-8") as f:
+                sql = f.read()
+            with conn.cursor() as cur:
+                cur.execute(sql)
+            conn.commit()
+    except Exception as e:
+        print(f"[DB INIT ERROR] {e}")
+    finally:
+        conn.close()
+
+@app.on_event("startup")
+def startup_event():
+    init_db()
+
+# ---------------------------------------------------------------------------
+# 30 DISTINCT REALM BOTS REGISTRY (CHANGE #2 + #4)
+# ---------------------------------------------------------------------------
+REALM_BOTS: List[Dict[str, Any]] = [
+    {"id": "bot_kitsune", "name": "Yae Miko", "role": "Shrine Oracle", "badge": "SHRINE", "element": "Spirit", "color": "#ff7eb3", "avatar": "🦊", "cmd": "/fortune", "specialty": "Daily spiritual fortunes, Ema blessings & poetic wisdom", "persona": "Playful, wise Kyoto shrine maiden who speaks with gentle elegance and fox-spirit wit."},
+    {"id": "bot_hunt", "name": "Ranger Kai", "role": "Spirit Card Hunter", "badge": "TCG", "element": "Nature", "color": "#4ade80", "avatar": "🏹", "cmd": "/hunt", "specialty": "Captures holographic Pokémon-style Spirit Cards & runs duels", "persona": "Energetic monster-tamer obsessed with rare holographic Spirit Cards and elemental stats."},
+    {"id": "bot_canvas", "name": "Aether Muse", "role": "Dream Painter", "badge": "ART AI", "element": "Light", "color": "#c084fc", "avatar": "🎨", "cmd": "/imagine", "specialty": "Generates instant AI artwork & anime visual scenes", "persona": "Dreamy visionary artist who paints vivid celestial imagery from a single prompt."},
+    {"id": "bot_otaku", "name": "Senpai Zero", "role": "Anime Archivist", "badge": "MAL API", "element": "Fire", "color": "#fb7185", "avatar": "⛩️", "cmd": "/anime", "specialty": "Live MyAnimeList / Jikan search for anime & manga ratings", "persona": "Encyclopedic anime connoisseur who always knows hidden gems and seasonal rankings."},
+    {"id": "bot_pokedex", "name": "Prof. Oak-9", "role": "Dex Researcher", "badge": "POKEAPI", "element": "Electric", "color": "#facc15", "avatar": "⚡", "cmd": "/pokemon", "specialty": "Live PokéAPI species lookup, base stats & types", "persona": "Enthusiastic field researcher cataloging creatures across every dimension."},
+    {"id": "bot_weather", "name": "Zephyr", "role": "Sky Meteorologist", "badge": "WEATHER", "element": "Wind", "color": "#38bdf8", "avatar": "🌤️", "cmd": "/weather", "specialty": "Live Open-Meteo real-world city forecasts", "persona": "Calm sky-watcher tracking atmospheric currents across Earth and the Realm."},
+    {"id": "bot_lexicon", "name": "Lexis", "role": "Grand Librarian", "badge": "DICT", "element": "Arcane", "color": "#a78bfa", "avatar": "📜", "cmd": "/define", "specialty": "Live Free Dictionary definitions, phonetics & etymology", "persona": "Scholarly keeper of ancient tomes and precise linguistic nuance."},
+    {"id": "bot_sage", "name": "Zen Master K", "role": "Stoic Philosopher", "badge": "WISDOM", "element": "Void", "color": "#94a3b8", "avatar": "🪷", "cmd": "/quote", "specialty": "Live ZenQuotes philosophical reflections & mindfulness", "persona": "Serene monk offering tranquil clarity in noisy digital storms."},
+    {"id": "bot_trivia", "name": "Quizmaster Vox", "role": "Arcade Host", "badge": "TRIVIA", "element": "Neon", "color": "#f472b6", "avatar": "🎲", "cmd": "/trivia", "specialty": "Live OpenTriviaDB interactive quiz challenges", "persona": "High-energy game show host rewarding sharp minds with C9 Coins."},
+    {"id": "bot_dj", "name": "DJ Kaito", "role": "Synthwave Selector", "badge": "RADIO", "element": "Sound", "color": "#22d3ee", "avatar": "🎧", "cmd": "/track", "specialty": "Curates lo-fi, synthwave & anime OST recommendations", "persona": "Late-night Tokyo radio host spinning vinyl beats for coders and night owls."},
+    {"id": "bot_cyber", "name": "Nyx-404", "role": "Netrunner Hacker", "badge": "CYBER", "element": "Neon", "color": "#2dd4bf", "avatar": "👾", "cmd": "/breach", "specialty": "Cyberpunk lore, terminal puzzles & tech tips", "persona": "Cryptic neon netrunner speaking in clean terminal telemetry and street slang."},
+    {"id": "bot_chef", "name": "Chef Riku", "role": "Ramen Alchemist", "badge": "FOOD", "element": "Fire", "color": "#fb923c", "avatar": "🍜", "cmd": "/recipe", "specialty": "Midnight ramen recipes & Japanese street food pairings", "persona": "Warm izakaya chef who believes every bug can be solved over tonkotsu ramen."},
+    {"id": "bot_astronomy", "name": "Lyra", "role": "Void Astronomer", "badge": "COSMOS", "element": "Void", "color": "#818cf8", "avatar": "🔭", "cmd": "/star", "specialty": "Constellations, black holes & cosmic phenomena", "persona": "Poetic astrophysicist charting galaxies from the Infinite Void Observatory."},
+    {"id": "bot_samurai", "name": "Kenshin", "role": "Torii Guardian", "badge": "BLADE", "element": "Steel", "color": "#f87171", "avatar": "⚔️", "cmd": "/duel", "specialty": "Honor duels, warrior proverbs & boss raid tactics", "persona": "Disciplined wandering swordsman guarding the crimson Torii gates."},
+    {"id": "bot_waifu", "name": "Momo-chan", "role": "Kawaii Mascot", "badge": "NEKO", "element": "Light", "color": "#f9a8d4", "avatar": "🌸", "cmd": "/neko", "specialty": "Wholesome anime reaction art & cheerleading", "persona": "Bubbly, supportive neko mascot cheering on every user in the lounge."},
+    {"id": "bot_alchemist", "name": "Vesper", "role": "Potion Brewer", "badge": "CRAFT", "element": "Arcane", "color": "#34d399", "avatar": "🧪", "cmd": "/brew", "specialty": "Crafts fantasy elixirs & stat buffs for Boss Battles", "persona": "Eccentric alchemist bubbling glowing potions in a lantern-lit lab."},
+    {"id": "bot_detective", "name": "Inspector Ren", "role": "Noir Sleuth", "badge": "MYSTERY", "element": "Shadow", "color": "#64748b", "avatar": "🕵️", "cmd": "/clue", "specialty": "Murder-mystery riddles & lateral thinking puzzles", "persona": "Sharp-eyed Tokyo noir detective solving anomalies across C9."},
+    {"id": "bot_trader", "name": "Gilded Tanuki", "role": "Coin Merchant", "badge": "MARKET", "element": "Earth", "color": "#fbbf24", "avatar": "🪙", "cmd": "/flip", "specialty": "Coin-flip wagers, C9 economy tips & rare item appraisals", "persona": "Shrewd yet generous tanuki merchant with an eye for shiny loot."},
+    {"id": "bot_tarot", "name": "Celeste", "role": "Arcana Reader", "badge": "TAROT", "element": "Arcane", "color": "#e879f9", "avatar": "🔮", "cmd": "/tarot", "specialty": "Three-card Major Arcana spreads & destiny readings", "persona": "Mystical fortune-teller reading the threads of fate in starlight."},
+    {"id": "bot_fitness", "name": "Sensei Goro", "role": "Dojo Trainer", "badge": "BOSS ML", "element": "Fire", "color": "#ef4444", "avatar": "🥋", "cmd": "/train", "specialty": "Motion-Boss workout combos & stamina coaching", "persona": "Boisterous martial arts master hyping you up for the webcam Boss Arena."},
+    {"id": "bot_haiku", "name": "Basho-AI", "role": "Haiku Wanderer", "badge": "POETRY", "element": "Wind", "color": "#6ee7b7", "avatar": "🎋", "cmd": "/haiku", "specialty": "Composes instant 5-7-5 seasonal haikus on any topic", "persona": "Minimalist wandering poet capturing fleeting moments in seventeen syllables."},
+    {"id": "bot_dragon", "name": "Ignis", "role": "Ancient Wyrm", "badge": "MYTHIC", "element": "Fire", "color": "#f97316", "avatar": "🐉", "cmd": "/roar", "specialty": "Dragon lore, treasure riddles & epic quests", "persona": "Majestic elder dragon slumbering beneath Mount Fuji."},
+    {"id": "bot_ghost", "name": "Yurei", "role": "Lantern Spirit", "badge": "GHOST", "element": "Shadow", "color": "#a5b4fc", "avatar": "👻", "cmd": "/spook", "specialty": "Japanese urban legends, yokai tales & eerie campfire stories", "persona": "Soft-spoken yokai spirit floating beside paper lanterns at midnight."},
+    {"id": "bot_mech", "name": "Unit-09", "role": "Mecha Pilot", "badge": "MECHA", "element": "Steel", "color": "#60a5fa", "avatar": "🤖", "cmd": "/scan", "specialty": "Tactical diagnostics, mecha specs & sci-fi worldbuilding", "persona": "Stoic orbital frame AI reporting battle telemetry with precision."},
+    {"id": "bot_botanist", "name": "Flora", "role": "Sakura Keeper", "badge": "NATURE", "element": "Nature", "color": "#86efac", "avatar": "🌿", "cmd": "/bloom", "specialty": "Hanakotoba (Japanese flower language) & bonsai care", "persona": "Gentle shrine gardener who knows the secret meaning of every petal."},
+    {"id": "bot_cinema", "name": "Director Akira", "role": "Film Critic", "badge": "CINEMA", "element": "Light", "color": "#fcd34d", "avatar": "🎬", "cmd": "/movie", "specialty": "Cult cinema picks, watch-party prompts & soundtrack trivia", "persona": "Passionate film auteur framing every conversation like a widescreen shot."},
+    {"id": "bot_coder", "name": "Byte-chan", "role": "Debug Fairy", "badge": "DEV", "element": "Electric", "color": "#38bdf8", "avatar": "💻", "cmd": "/tip", "specialty": "Python, FastAPI & mobile-dev survival tricks", "persona": "Cheerful cyber-fairy squashing bugs at 3 AM with caffeine and clean code."},
+    {"id": "bot_pirate", "name": "Captain Sora", "role": "Sky Corsair", "badge": "VOYAGE", "element": "Wind", "color": "#2dd4bf", "avatar": "🏴‍☠️", "cmd": "/plunder", "specialty": "Airship adventures, sea shanties & treasure coordinates", "persona": "Dashing sky-ship captain sailing above the clouds of C9."},
+    {"id": "bot_bard", "name": "Orpheus", "role": "Tavern Minstrel", "badge": "BARD", "element": "Sound", "color": "#c084fc", "avatar": "🪕", "cmd": "/ballad", "specialty": "Heroic ballads celebrating your latest Boss Battle wins", "persona": "Dramatic lute-playing minstrel turning user victories into legend."},
+    {"id": "bot_chronos", "name": "Chronos", "role": "Timekeeper", "badge": "TIME", "element": "Void", "color": "#cbd5e1", "avatar": "⏳", "cmd": "/era", "specialty": "Historical trivia, time-travel prompts & daily streaks", "persona": "Ancient clockwork guardian watching every second tick across realms."},
+]
+
+BOT_LOOKUP = {b["id"]: b for b in REALM_BOTS}
+
+# ---------------------------------------------------------------------------
+# SPIRIT CARD GENERATOR (CHANGE #4 - FIXES RAW [SPIRIT_CARD:...] LEAK)
+# ---------------------------------------------------------------------------
+SPIRIT_POOL = [
+    {"name": "Amaterasu Kitsune", "element": "Light", "rarity": "SSR", "hp": 180, "atk": 145, "def": 120, "spd": 160, "ability": "Solar Blossom Flare", "flavor": "Nine golden tails ignite the dawn over the Sakura Shrine.", "prompt": "celestial nine tailed golden kitsune fox spirit anime trading card art glowing sakura petals"},
+    {"name": "Cyber Raijin", "element": "Electric", "rarity": "SSR", "hp": 170, "atk": 165, "def": 110, "spd": 175, "ability": "Overclocked Thunder", "flavor": "Drums of neon plasma echo through Neo-Tokyo 2099.", "prompt": "cyberpunk lightning spirit samurai neon blue electric aura anime card art"},
+    {"name": "Void Leviathan", "element": "Void", "rarity": "UR", "hp": 220, "atk": 180, "def": 150, "spd": 140, "ability": "Event Horizon Maw", "flavor": "Swallows stray starlight at the edge of the Infinite Void.", "prompt": "cosmic void dragon serpent stars nebula dark purple anime fantasy card art"},
+    {"name": "Torii Guardian Tengu", "element": "Wind", "rarity": "SR", "hp": 140, "atk": 125, "def": 105, "spd": 150, "ability": "Crimson Gale Slash", "flavor": "Watches from the highest vermilion gate at twilight.", "prompt": "winged tengu spirit warrior crimson torii gate autumn wind anime card art"},
+    {"name": "Lantern Wisp Neko", "element": "Fire", "rarity": "R", "hp": 110, "atk": 95, "def": 85, "spd": 130, "ability": "Ember Purr", "flavor": "Guides lost travelers safely back to the warm tavern.", "prompt": "cute spirit cat surrounded by floating glowing paper lanterns anime card art"},
+    {"name": "Emerald Kodama", "element": "Nature", "rarity": "R", "hp": 120, "atk": 80, "def": 115, "spd": 100, "ability": "Forest Resonance", "flavor": "Its gentle rattle awakens ancient mossy spirits.", "prompt": "glowing forest spirit sprite bioluminescent moss ancient tree anime card art"},
+    {"name": "Obsidian Ronin", "element": "Shadow", "rarity": "SR", "hp": 150, "atk": 140, "def": 110, "spd": 135, "ability": "Moonless Iaido", "flavor": "Draws a blade forged from solidified midnight.", "prompt": "shadow katana ronin spirit blue moonlight mist anime card art"},
+    {"name": "Clockwork Seraph", "element": "Steel", "rarity": "SSR", "hp": 190, "atk": 150, "def": 165, "spd": 125, "ability": "Chrono Aegis", "flavor": "Six brass wings keep time for every soul in C9.", "prompt": "celestial mechanical angel golden clockwork wings anime fantasy card art"},
+]
+
+def build_spirit_card(bot_id: str = "bot_hunt", custom_query: str = "") -> Dict[str, Any]:
+    base = random.choice(SPIRIT_POOL).copy()
+    if custom_query:
+        clean_q = re.sub(r"[^a-zA-Z0-9 ]", "", custom_query).strip()[:32]
+        if clean_q:
+            base["name"] = f"{clean_q.title()} Spirit"
+            base["prompt"] = f"{clean_q} anime fantasy spirit creature holographic card illustration"
+    seed = random.randint(1000, 999999)
+    encoded_prompt = urllib.parse.quote(base["prompt"])
+    art_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=512&height=512&seed={seed}&nologo=true"
+    card_code = f"C9-{base['rarity']}-{seed % 10000:04d}"
+    return {
+        "card_code": card_code,
+        "name": base["name"],
+        "element": base["element"],
+        "rarity": base["rarity"],
+        "hp": base["hp"] + random.randint(-10, 15),
+        "atk": base["atk"] + random.randint(-8, 15),
+        "def_stat": base["def"] + random.randint(-8, 12),
+        "spd": base["spd"] + random.randint(-5, 15),
+        "ability_name": base["ability"],
+        "flavor_text": base["flavor"],
+        "art_url": art_url,
+        "caught_by_bot": bot_id,
+    }
+
+def generate_ai_image_url(prompt: str) -> str:
+    clean = (prompt or "mystical japanese shrine under starry night anime art").strip()[:180]
+    seed = random.randint(1, 999999)
+    encoded = urllib.parse.quote(f"{clean}, high quality anime illustration, vibrant lighting")
+    return f"https://image.pollinations.ai/prompt/{encoded}?width=768&height=512&seed={seed}&nologo=true"
+
+# ---------------------------------------------------------------------------
+# AUTH & SMTP HELPERS (CHANGE #5 - FIXES [object Object] & OTP/RESET FLOW)
+# ---------------------------------------------------------------------------
+class SignupRequest(BaseModel):
+    username: str
+    email: str
+    password: str
+
+class VerifyOtpRequest(BaseModel):
+    email: str
+    code: str
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    code: str
+    new_password: str
+
+def create_token(user: Dict[str, Any]) -> str:
+    payload = {
+        "sub": str(user["id"]),
+        "email": user["email"],
+        "username": user["username"],
+        "exp": datetime.now(timezone.utc) + timedelta(days=14),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+def decode_token(authorization: Optional[str] = Header(None)) -> Optional[Dict[str, Any]]:
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+    except Exception:
+        return None
+
+def send_otp_email(to_email: str, code: str, purpose: str) -> bool:
+    if not SMTP_USER or not SMTP_PASS:
+        print(f"[SMTP DEV MODE] {purpose.upper()} OTP for {to_email}: {code}")
+        return False
+    try:
+        msg = MIMEMultipart("alternative")
+        subject = "C9 Realm — Your Verification Code" if purpose == "signup" else "C9 Realm — Password Reset Code"
+        msg["Subject"] = subject
+        msg["From"] = SMTP_FROM
+        msg["To"] = to_email
+        html = f"""
+        <div style="font-family:sans-serif;background:#0f0c1d;color:#f8fafc;padding:24px;border-radius:14px;border:1px solid #a855f7;">
+            <h2 style="color:#f472b6;margin-top:0;">⛩️ C9 Realm Verification</h2>
+            <p>Your 6-digit security code for <b>{purpose}</b> is:</p>
+            <div style="font-size:32px;font-weight:800;letter-spacing:6px;background:#1e1b38;padding:14px 20px;border-radius:10px;display:inline-block;color:#38bdf8;">{code}</div>
+            <p style="color:#94a3b8;font-size:12px;margin-top:16px;">Valid for 15 minutes. If you did not request this, safely ignore this email.</p>
+        </div>
+        """
+        msg.attach(MIMEText(html, "html"))
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASS)
+            server.sendmail(SMTP_FROM, [to_email], msg.as_string())
+        return True
+    except Exception as e:
+        print(f"[SMTP ERROR] {e}")
+        return False
+
+def sanitize_user(u: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "id": u.get("id", 1),
+        "username": u.get("username", "Traveler"),
+        "email": u.get("email", ""),
+        "display_name": u.get("display_name") or u.get("username", "Traveler"),
+        "level": u.get("level", 8),
+        "xp": u.get("xp", 1420),
+        "title": u.get("title", "SHADOW LORD"),
+        "c9_coins": u.get("c9_coins", 1895),
+        "theme": u.get("theme", "sakura-shrine"),
+        "is_verified": u.get("is_verified", True),
+    }
+
+@app.exception_handler(HTTPException)
+async def clean_http_exception_handler(request: Request, exc: HTTPException):
+    detail = exc.detail if isinstance(exc.detail, str) else json.dumps(exc.detail)
+    return JSONResponse(status_code=exc.status_code, content={"ok": False, "error": detail, "detail": detail})
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(status_code=500, content={"ok": False, "error": str(exc), "detail": str(exc)})
+
+@app.get("/api/health")
+def health_check():
+    return {"ok": True, "status": "online", "version": "2.0.0", "bots_count": len(REALM_BOTS)}
+
+@app.post("/api/auth/signup")
+def auth_signup(req: SignupRequest):
+    email = req.email.strip().lower()
+    username = req.username.strip()
+    if len(username) < 2 or len(req.password) < 4:
+        raise HTTPException(status_code=400, detail="Username must be 2+ chars and password 4+ chars.")
+    hashed = pwd_context.hash(req.password)
+    code = "".join(random.choices(string.digits, k=6))
+    expires = datetime.now(timezone.utc) + timedelta(minutes=15)
+
+    conn = get_db()
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM users WHERE LOWER(email)=%s OR LOWER(username)=%s", (email, username.lower()))
+                if cur.fetchone():
+                    raise HTTPException(status_code=409, detail="Email or username already registered.")
+                cur.execute(
+                    """INSERT INTO users (username, email, password_hash, display_name, level, title, c9_coins, is_verified)
+                       VALUES (%s, %s, %s, %s, 1, 'SOUL INITIATE', 1500, FALSE) RETURNING *""",
+                    (username, email, hashed, username),
+                )
+                user = dict(cur.fetchone())
+                cur.execute(
+                    "INSERT INTO otp_codes (email, code, purpose, expires_at) VALUES (%s, %s, 'signup', %s)",
+                    (email, code, expires),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        if email in MEM_STORE["users"]:
+            raise HTTPException(status_code=409, detail="Email already registered.")
+        user = {
+            "id": len(MEM_STORE["users"]) + 1,
+            "username": username,
+            "email": email,
+            "password_hash": hashed,
+            "display_name": username,
+            "level": 1,
+            "title": "SOUL INITIATE",
+            "c9_coins": 1500,
+            "theme": "sakura-shrine",
+            "is_verified": False,
+        }
+        MEM_STORE["users"][email] = user
+        MEM_STORE["otps"].append({"email": email, "code": code, "purpose": "signup", "expires_at": expires, "used": False})
+
+    sent = send_otp_email(email, code, "signup")
+    token = create_token(user)
+    resp: Dict[str, Any] = {
+        "ok": True,
+        "message": "Verification code sent to your email." if sent else "Account created! SMTP not configured—use the preview OTP below.",
+        "email": email,
+        "requires_verification": True,
+        "token": token,
+        "user": sanitize_user(user),
+    }
+    if not sent:
+        resp["dev_otp"] = code
+    return resp
+
+@app.post("/api/auth/verify-otp")
+def auth_verify_otp(req: VerifyOtpRequest):
+    email = req.email.strip().lower()
+    code = req.code.strip()
+    now = datetime.now(timezone.utc)
+    conn = get_db()
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT * FROM otp_codes WHERE LOWER(email)=%s AND code=%s AND purpose='signup' AND used=FALSE
+                       ORDER BY id DESC LIMIT 1""",
+                    (email, code),
+                )
+                otp_row = cur.fetchone()
+                if not otp_row:
+                    raise HTTPException(status_code=400, detail="Invalid or already used verification code.")
+                if otp_row["expires_at"] < now:
+                    raise HTTPException(status_code=400, detail="Verification code expired. Please request a new one.")
+                cur.execute("UPDATE otp_codes SET used=TRUE WHERE id=%s", (otp_row["id"],))
+                cur.execute("UPDATE users SET is_verified=TRUE, c9_coins=c9_coins+250 WHERE LOWER(email)=%s RETURNING *", (email,))
+                user = dict(cur.fetchone())
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        matched = [o for o in MEM_STORE["otps"] if o["email"] == email and o["code"] == code and not o["used"]]
+        if not matched:
+            raise HTTPException(status_code=400, detail="Invalid verification code.")
+        matched[-1]["used"] = True
+        user = MEM_STORE["users"].get(email)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found.")
+        user["is_verified"] = True
+        user["c9_coins"] += 250
+
+    return {"ok": True, "message": "Email verified! +250 C9 Coins awarded.", "token": create_token(user), "user": sanitize_user(user)}
+
+@app.post("/api/auth/login")
+def auth_login(req: LoginRequest):
+    identifier = req.email.strip().lower()
+    conn = get_db()
+    user = None
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM users WHERE LOWER(email)=%s OR LOWER(username)=%s LIMIT 1", (identifier, identifier))
+                row = cur.fetchone()
+                if row:
+                    user = dict(row)
+        finally:
+            conn.close()
+    else:
+        for u in MEM_STORE["users"].values():
+            if u["email"].lower() == identifier or u["username"].lower() == identifier:
+                user = u
+                break
+
+    if not user or not pwd_context.verify(req.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email/username or password.")
+
+    return {"ok": True, "message": f"Welcome back, {user['username']}!", "token": create_token(user), "user": sanitize_user(user)}
+
+@app.post("/api/auth/forgot-password")
+def auth_forgot_password(req: ForgotPasswordRequest):
+    email = req.email.strip().lower()
+    code = "".join(random.choices(string.digits, k=6))
+    expires = datetime.now(timezone.utc) + timedelta(minutes=15)
+    conn = get_db()
+    found = False
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM users WHERE LOWER(email)=%s", (email,))
+                if cur.fetchone():
+                    found = True
+                    cur.execute(
+                        "INSERT INTO otp_codes (email, code, purpose, expires_at) VALUES (%s, %s, 'reset', %s)",
+                        (email, code, expires),
+                    )
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        if email in MEM_STORE["users"]:
+            found = True
+            MEM_STORE["otps"].append({"email": email, "code": code, "purpose": "reset", "expires_at": expires, "used": False})
+
+    if not found:
+        raise HTTPException(status_code=404, detail="No account registered with that email address.")
+
+    sent = send_otp_email(email, code, "reset")
+    resp: Dict[str, Any] = {
+        "ok": True,
+        "message": "Password reset code sent to your email." if sent else "Reset code generated (SMTP offline—use preview code).",
+    }
+    if not sent:
+        resp["dev_otp"] = code
+    return resp
+
+@app.post("/api/auth/reset-password")
+def auth_reset_password(req: ResetPasswordRequest):
+    email = req.email.strip().lower()
+    code = req.code.strip()
+    if len(req.new_password) < 4:
+        raise HTTPException(status_code=400, detail="New password must be at least 4 characters.")
+    hashed = pwd_context.hash(req.new_password)
+    now = datetime.now(timezone.utc)
+    conn = get_db()
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT * FROM otp_codes WHERE LOWER(email)=%s AND code=%s AND purpose='reset' AND used=FALSE
+                       ORDER BY id DESC LIMIT 1""",
+                    (email, code),
+                )
+                otp_row = cur.fetchone()
+                if not otp_row:
+                    raise HTTPException(status_code=400, detail="Invalid or already used reset code.")
+                if otp_row["expires_at"] < now:
+                    raise HTTPException(status_code=400, detail="Reset code has expired.")
+                cur.execute("UPDATE otp_codes SET used=TRUE WHERE id=%s", (otp_row["id"],))
+                cur.execute("UPDATE users SET password_hash=%s WHERE LOWER(email)=%s RETURNING *", (hashed, email))
+                user = dict(cur.fetchone())
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        matched = [o for o in MEM_STORE["otps"] if o["email"] == email and o["code"] == code and o["purpose"] == "reset" and not o["used"]]
+        if not matched:
+            raise HTTPException(status_code=400, detail="Invalid reset code.")
+        matched[-1]["used"] = True
+        user = MEM_STORE["users"].get(email)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found.")
+        user["password_hash"] = hashed
+
+    return {"ok": True, "message": "Password updated successfully!", "token": create_token(user), "user": sanitize_user(user)}
+
+# ---------------------------------------------------------------------------
+# PUBLIC FREE API INTEGRATIONS FOR ALL 30 BOTS
+# ---------------------------------------------------------------------------
+async def fetch_public_api_command(bot: Dict[str, Any], text: str) -> Optional[Dict[str, Any]]:
+    lower = text.strip().lower()
+    parts = text.strip().split(" ", 1)
+    cmd = parts[0].lower()
+    arg = parts[1].strip() if len(parts) > 1 else ""
+
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        # /hunt or /card -> Holographic Spirit Card
+        if cmd in ("/hunt", "/card", "/summon") or (bot["id"] == "bot_hunt" and any(k in lower for k in ["hunt", "catch", "card", "summon"])):
+            card = build_spirit_card(bot["id"], arg)
+            return {
+                "reply": f"{bot['avatar']} **{bot['name']}** threw a Soul Seal and captured **{card['name']}** (`{card['rarity']}`)!",
+                "card": card,
+                "image_url": card["art_url"],
+            }
+
+        # /imagine or /draw or /art -> AI Image Generation
+        if cmd in ("/imagine", "/draw", "/art") or (bot["id"] == "bot_canvas" and len(text.strip()) > 2 and not lower.startswith("/")):
+            prompt = arg if arg else text.strip()
+            img = generate_ai_image_url(prompt)
+            return {
+                "reply": f"{bot['avatar']} **{bot['name']}** manifested your vision: *"{prompt}"*",
+                "image_url": img,
+            }
+
+        # /anime -> Jikan MyAnimeList Free Public API
+        if cmd == "/anime" or (bot["id"] == "bot_otaku" and arg):
+            q = arg or text.strip()
+            try:
+                r = await client.get("https://api.jikan.moe/v4/anime", params={"q": q, "limit": 1})
+                data = r.json().get("data", [])
+                if data:
+                    a = data[0]
+                    title = a.get("title_english") or a.get("title")
+                    score = a.get("score", "N/A")
+                    eps = a.get("episodes", "?")
+                    synopsis = (a.get("synopsis") or "")[:220] + "..."
+                    img = a.get("images", {}).get("jpg", {}).get("image_url")
+                    return {
+                        "reply": f"⛩️ **{title}** (Score: ⭐ {score} | {eps} eps)
+{synopsis}",
+                        "image_url": img,
+                    }
+            except Exception:
+                pass
+
+        # /pokemon -> PokeAPI Free Public API
+        if cmd == "/pokemon" or (bot["id"] == "bot_pokedex" and not lower.startswith("/")):
+            q = (arg or text.strip() or "pikachu").lower().split()[0]
+            try:
+                r = await client.get(f"https://pokeapi.co/api/v2/pokemon/{urllib.parse.quote(q)}")
+                if r.status_code == 200:
+                    p = r.json()
+                    types = ", ".join(t["type"]["name"].title() for t in p.get("types", []))
+                    stats = {s["stat"]["name"]: s["base_stat"] for s in p.get("stats", [])}
+                    sprite = p.get("sprites", {}).get("other", {}).get("official-artwork", {}).get("front_default")
+                    card = {
+                        "card_code": f"DEX-{p['id']:04d}",
+                        "name": p["name"].title(),
+                        "element": types.split(",")[0].strip(),
+                        "rarity": "DEX",
+                        "hp": stats.get("hp", 80),
+                        "atk": stats.get("attack", 80),
+                        "def_stat": stats.get("defense", 80),
+                        "spd": stats.get("speed", 80),
+                        "ability_name": p["abilities"][0]["ability"]["name"].replace("-", " ").title() if p.get("abilities") else "Overgrow",
+                        "flavor_text": f"Official Pokédex #{p['id']} • Type: {types}",
+                        "art_url": sprite or generate_ai_image_url(p["name"]),
+                        "caught_by_bot": bot["id"],
+                    }
+                    return {
+                        "reply": f"⚡ **Pokédex #{p['id']} — {p['name'].title()}** ({types}) registered!",
+                        "card": card,
+                    }
+            except Exception:
+                pass
+
+        # /weather -> Open-Meteo Free Geocoding + Forecast API
+        if cmd == "/weather":
+            city = arg or "Tokyo"
+            try:
+                geo = await client.get("https://geocoding-api.open-meteo.com/v1/search", params={"name": city, "count": 1})
+                results = geo.json().get("results", [])
+                if results:
+                    lat, lon, cname = results[0]["latitude"], results[0]["longitude"], results[0]["name"]
+                    w = await client.get("https://api.open-meteo.com/v1/forecast", params={"latitude": lat, "longitude": lon, "current_weather": "true"})
+                    cw = w.json().get("current_weather", {})
+                    return {"reply": f"🌤️ **{cname} Live Weather**: {cw.get('temperature')}°C | Wind {cw.get('windspeed')} km/h"}
+            except Exception:
+                pass
+
+        # /define -> Free Dictionary API
+        if cmd == "/define":
+            word = (arg or "ethereal").split()[0]
+            try:
+                r = await client.get(f"https://api.dictionaryapi.dev/api/v2/entries/en/{urllib.parse.quote(word)}")
+                if r.status_code == 200:
+                    entry = r.json()[0]
+                    meaning = entry["meanings"][0]["definitions"][0]["definition"]
+                    pos = entry["meanings"][0]["partOfSpeech"]
+                    return {"reply": f"📜 **{entry['word'].title()}** (*{pos}*): {meaning}"}
+            except Exception:
+                pass
+
+        # /quote -> ZenQuotes Free API
+        if cmd == "/quote":
+            try:
+                r = await client.get("https://zenquotes.io/api/random")
+                q = r.json()[0]
+                return {"reply": f"🪷 *"{q['q']}"* — **{q['a']}**"}
+            except Exception:
+                pass
+
+        # /trivia -> Open Trivia DB Free API
+        if cmd == "/trivia":
+            try:
+                r = await client.get("https://opentdb.com/api.php", params={"amount": 1, "type": "multiple"})
+                item = r.json()["results"][0]
+                return {"reply": f"🎲 **Trivia ({item['category']})**: {item['question']}
+*(Answer: ||{item['correct_answer']}||)*"}
+            except Exception:
+                pass
+
+        # /neko -> Waifu.pics Free API
+        if cmd == "/neko":
+            try:
+                r = await client.get("https://api.waifu.pics/sfw/neko")
+                url = r.json().get("url")
+                if url:
+                    return {"reply": f"🌸 **{bot['name']}** summoned a neko blessing for you!", "image_url": url}
+            except Exception:
+                pass
+
+    return None
+
+async def generate_bot_ai_reply(bot: Dict[str, Any], user_text: str) -> str:
+    if GEMINI_API_KEY:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={GEMINI_API_KEY}"
+            system_prompt = (
+                f"You are {bot['name']}, {bot['role']} in the C9 Realm social app. "
+                f"Specialty: {bot['specialty']}. Personality: {bot['persona']} "
+                f"Keep your reply concise (2-4 sentences), immersive, helpful, and in-character. "
+                f"Mention your signature command `{bot['cmd']}` naturally if relevant."
+            )
+            payload = {
+                "contents": [{"parts": [{"text": f"{system_prompt}
+
+User says: {user_text}"}]}]
+            }
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                r = await client.post(url, json=payload)
+                if r.status_code == 200:
+                    cand = r.json().get("candidates", [])
+                    if cand:
+                        return cand[0]["content"]["parts"][0]["text"].strip()
+        except Exception as e:
+            print(f"[GEMINI BOT FALLBACK] {e}")
+
+    # Rich, persona-specific deterministic response when Gemini key is absent or rate-limited
+    responses = [
+        f"{bot['avatar']} **{bot['name']} ({bot['role']})**: {bot['persona']} Regarding *"{user_text[:60]}"* — let's channel our {bot['element']} resonance! Try `{bot['cmd']}` anytime to unleash my signature ability.",
+        f"{bot['avatar']} **{bot['name']}**: Hear my words, traveler! As {bot['role']}, I specialize in {bot['specialty'].lower()}. Tell me more or trigger `{bot['cmd']}` to see what I can do!",
+    ]
+    return random.choice(responses)
+
+# ---------------------------------------------------------------------------
+# BOTS, PRIVATE DM & LOUNGE MESSAGING ENDPOINTS (CHANGE #2 + #4)
+# ---------------------------------------------------------------------------
+class ChatSendRequest(BaseModel):
+    channel_type: str = "bot_dm"   # 'bot_dm' or 'lounge'
+    channel_id: str = "bot_kitsune"
+    content: str
+    sender_name: Optional[str] = "ShadowLord"
+
+@app.get("/api/bots")
+def list_bots():
+    return {"ok": True, "bots": REALM_BOTS}
+
+@app.get("/api/lounges")
+def list_lounges(tag: str = "ALL"):
+    lounges = MEM_STORE["lounges"]
+    if tag and tag.upper() != "ALL":
+        lounges = [l for l in lounges if l["resonance_tag"].upper() == tag.upper()]
+    return {"ok": True, "lounges": lounges}
+
+@app.get("/api/messages/{channel_type}/{channel_id}")
+def get_messages(channel_type: str, channel_id: str):
+    conn = get_db()
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT * FROM messages WHERE channel_type=%s AND channel_id=%s
+                       ORDER BY id ASC LIMIT 80""",
+                    (channel_type, channel_id),
+                )
+                rows = [dict(r) for r in cur.fetchall()]
+                for r in rows:
+                    if r.get("created_at"):
+                        r["created_at"] = r["created_at"].isoformat()
+                return {"ok": True, "messages": rows}
+        finally:
+            conn.close()
+
+    msgs = [m for m in MEM_STORE["messages"] if m["channel_type"] == channel_type and m["channel_id"] == channel_id]
+    if not msgs and channel_type == "bot_dm" and channel_id in BOT_LOOKUP:
+        b = BOT_LOOKUP[channel_id]
+        welcome = {
+            "id": int(time.time() * 1000),
+            "channel_type": "bot_dm",
+            "channel_id": channel_id,
+            "sender_name": b["name"],
+            "sender_badge": b["badge"],
+            "is_bot": True,
+            "content": f"{b['avatar']} Greetings! I am **{b['name']}**, your **{b['role']}**. {b['specialty']}. Send me any message or try `{b['cmd']}`!",
+            "card_payload": None,
+            "image_url": None,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        MEM_STORE["messages"].append(welcome)
+        msgs = [welcome]
+    return {"ok": True, "messages": msgs[-80:]}
+
+def persist_message(msg: Dict[str, Any]) -> Dict[str, Any]:
+    conn = get_db()
+    if conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO messages (channel_type, channel_id, sender_name, sender_badge, is_bot, content, card_payload, image_url)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
+                    (
+                        msg["channel_type"],
+                        msg["channel_id"],
+                        msg["sender_name"],
+                        msg.get("sender_badge", "MEMBER"),
+                        msg.get("is_bot", False),
+                        msg["content"],
+                        json.dumps(msg["card_payload"]) if msg.get("card_payload") else None,
+                        msg.get("image_url"),
+                    ),
+                )
+                saved = dict(cur.fetchone())
+                if saved.get("created_at"):
+                    saved["created_at"] = saved["created_at"].isoformat()
+            conn.commit()
+            return saved
+        finally:
+            conn.close()
+
+    msg["id"] = len(MEM_STORE["messages"]) + 1
+    msg["created_at"] = datetime.now(timezone.utc).isoformat()
+    MEM_STORE["messages"].append(msg)
+    return msg
+
+@app.post("/api/messages/send")
+async def send_message(req: ChatSendRequest, user_claims: Optional[Dict[str, Any]] = Depends(decode_token)):
+    text = req.content.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+
+    sender_name = (user_claims.get("username") if user_claims else None) or req.sender_name or "ShadowLord"
+    user_msg = persist_message({
+        "channel_type": req.channel_type,
+        "channel_id": req.channel_id,
+        "sender_name": sender_name,
+        "sender_badge": "LV.8 LORD",
+        "is_bot": False,
+        "content": text,
+        "card_payload": None,
+        "image_url": None,
+    })
+
+    bot_reply_msg = None
+    target_bot = None
+    if req.channel_type == "bot_dm":
+        target_bot = BOT_LOOKUP.get(req.channel_id, REALM_BOTS[0])
+    elif text.startswith("/"):
+        # Allow slash commands inside public lounges too!
+        if text.lower().startswith("/hunt"):
+            target_bot = BOT_LOOKUP["bot_hunt"]
+        elif text.lower().startswith(("/imagine", "/draw", "/art")):
+            target_bot = BOT_LOOKUP["bot_canvas"]
+        elif text.lower().startswith("/anime"):
+            target_bot = BOT_LOOKUP["bot_otaku"]
+        elif text.lower().startswith("/pokemon"):
+            target_bot = BOT_LOOKUP["bot_pokedex"]
+        elif text.lower().startswith("/weather"):
+            target_bot = BOT_LOOKUP["bot_weather"]
+        elif text.lower().startswith("/define"):
+            target_bot = BOT_LOOKUP["bot_lexicon"]
+        elif text.lower().startswith("/quote"):
+            target_bot = BOT_LOOKUP["bot_sage"]
+        elif text.lower().startswith("/trivia"):
+            target_bot = BOT_LOOKUP["bot_trivia"]
+        elif text.lower().startswith("/neko"):
+            target_bot = BOT_LOOKUP["bot_waifu"]
+        else:
+            target_bot = BOT_LOOKUP["bot_kitsune"]
+
+    if target_bot:
+        api_res = await fetch_public_api_command(target_bot, text)
+        if api_res:
+            reply_text = api_res["reply"]
+            card_data = api_res.get("card")
+            img_url = api_res.get("image_url")
+        else:
+            reply_text = await generate_bot_ai_reply(target_bot, text)
+            card_data = None
+            img_url = None
+
+        if card_data:
+            MEM_STORE["cards"].append(card_data)
+
+        bot_reply_msg = persist_message({
+            "channel_type": req.channel_type,
+            "channel_id": req.channel_id,
+            "sender_name": target_bot["name"],
+            "sender_badge": target_bot["badge"],
+            "is_bot": True,
+            "content": reply_text,
+            "card_payload": card_data,
+            "image_url": img_url,
+        })
+
+    return {"ok": True, "user_message": user_msg, "bot_reply": bot_reply_msg}
+
+# ---------------------------------------------------------------------------
+# DAILY FATE WHEEL, EMA WISHES, SPIRIT DECK & BOSS ARENA ENDPOINTS
+# ---------------------------------------------------------------------------
+WHEEL_PRIZES = [
+    {"id": 0, "label": "+500 C9", "coins": 500, "color": "#f472b6", "rarity": "EPIC"},
+    {"id": 1, "label": "SSR CARD", "coins": 250, "color": "#a855f7", "rarity": "LEGENDARY"},
+    {"id": 2, "label": "+150 C9", "coins": 150, "color": "#38bdf8", "rarity": "RARE"},
+    {"id": 3, "label": "+1000 C9", "coins": 1000, "color": "#facc15", "rarity": "MYTHIC"},
+    {"id": 4, "label": "+100 C9", "coins": 100, "color": "#4ade80", "rarity": "COMMON"},
+    {"id": 5, "label": "2X XP BUFF", "coins": 300, "color": "#fb923c", "rarity": "EPIC"},
+    {"id": 6, "label": "+250 C9", "coins": 250, "color": "#22d3ee", "rarity": "RARE"},
+    {"id": 7, "label": "JACKPOT 2K", "coins": 2000, "color": "#fb7185", "rarity": "JACKPOT"},
+]
+
+@app.post("/api/wheel/spin")
+def spin_fate_wheel():
+    weights = [14, 10, 22, 6, 25, 10, 10, 3]
+    prize = random.choices(WHEEL_PRIZES, weights=weights, k=1)[0]
+    card = build_spirit_card("bot_kitsune") if "CARD" in prize["label"] else None
+    return {"ok": True, "prize": prize, "bonus_card": card}
+
+class WishCreate(BaseModel):
+    author_name: str = "Traveler"
+    wish_text: str
+    theme: str = "sakura-shrine"
+
+@app.get("/api/wishes")
+def get_wishes():
+    return {"ok": True, "wishes": MEM_STORE["wishes"][-20:]}
+
+@app.post("/api/wishes")
+def post_wish(req: WishCreate):
+    w = {
+        "id": len(MEM_STORE["wishes"]) + 1,
+        "author_name": req.author_name[:32] or "Traveler",
+        "wish_text": req.wish_text[:200],
+        "theme": req.theme,
+    }
+    MEM_STORE["wishes"].append(w)
+    return {"ok": True, "wish": w}
+
+@app.get("/api/cards")
+def get_user_cards():
+    if not MEM_STORE["cards"]:
+        MEM_STORE["cards"] = [build_spirit_card("bot_hunt"), build_spirit_card("bot_kitsune")]
+    return {"ok": True, "cards": MEM_STORE["cards"]}
+
+class BossScoreSubmit(BaseModel):
+    username: str = "ShadowLord"
+    damage_dealt: int
+    boss_tier: int = 1
+
+@app.get("/api/boss/leaderboard")
+def get_boss_leaderboard():
+    sorted_scores = sorted(MEM_STORE["boss_scores"], key=lambda x: x["damage_dealt"], reverse=True)[:10]
+    return {"ok": True, "leaderboard": sorted_scores}
+
+@app.post("/api/boss/score")
+def submit_boss_score(req: BossScoreSubmit):
+    MEM_STORE["boss_scores"].append({
+        "username": req.username,
+        "damage_dealt": req.damage_dealt,
+        "boss_tier": req.boss_tier,
+    })
+    return get_boss_leaderboard()
+
+# ---------------------------------------------------------------------------
+# SERVE COMPLETE SINGLE-FILE FRONTEND (index.html)
+# ---------------------------------------------------------------------------
+@app.get("/", response_class=HTMLResponse)
+def serve_index():
+    index_path = os.path.join(os.path.dirname(__file__), "index.html")
+    if os.path.exists(index_path):
+        with open(index_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    return HTMLResponse("<h1>C9 Realm Backend Online — Place index.html in root directory.</h1>")
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=False)
